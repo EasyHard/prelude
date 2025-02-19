@@ -55,13 +55,6 @@
 (setq sharedorg-directory (expand-file-name "org/" shared-directory))
 (setq zennote-directory (expand-file-name "telegram-bot/" sharedorg-directory))
 
-(setq org-agenda-files (apply 'append
-			      (mapcar
-			       (lambda (directory)
-				 (directory-files-recursively
-				  directory org-agenda-file-regexp))
-			       (list sharedorg-directory ))))
-
 ;; (if (boundp 'org-user-agenda-files)
 ;;     (setq org-agenda-files org-user-agenda-files)
 ;;   (setq org-agenda-files (list sharedorg-directory "~/org" zennote-directory)))
@@ -105,44 +98,6 @@
         (org-set-property "PRI" "A")
         (message "Set PRI to mark this as important task")))))
 
-(defun zy/lift-to-org-agenda (f)
-  (org-agenda-check-no-diary)
-  (let* ((marker (or (org-get-at-bol 'org-marker)
-		     (org-agenda-error)))
-	 (hdmarker (or (org-get-at-bol 'org-hd-marker) marker))
-	 (pos (marker-position marker))
-	 (col (current-column))
-	 newhead)
-    (org-with-remote-undo (marker-buffer marker)
-      (with-current-buffer (marker-buffer marker)
-	(widen)
-	(goto-char pos)
-	(org-fold-show-context 'agenda)
-	(funcall f)
-	(setq newhead (org-get-heading)))
-      (org-agenda-redo))
-    (org-move-to-column col)))
-
-
-(defun zy/org-agenda-mark-important ()
-  (interactive)
-  (zy/lift-to-org-agenda 'zy/org-mark-important))
-(defun zy/org-agenda-mark-quick ()
-  (interactive)
-  (zy/lift-to-org-agenda 'zy/org-mark-quick))
-(defun zy/org-agenda-mark-fixed ()
-  (interactive)
-  (zy/lift-to-org-agenda 'zy/org-mark-fixed))
-(defun zy/org-agenda-mark-meeting ()
-  (interactive)
-  (zy/lift-to-org-agenda 'zy/org-mark-meeting))
-(add-hook 'org-agenda-mode-hook
-          '(lambda ()
-             (org-defkey org-agenda-mode-map (kbd "C-c m q") 'zy/org-agenda-mark-quick)
-             (org-defkey org-agenda-mode-map (kbd "C-c m m") 'zy/org-agenda-mark-meeting)
-             (org-defkey org-agenda-mode-map (kbd "C-c m i") 'zy/org-agenda-mark-important)
-             (org-defkey org-agenda-mode-map (kbd "C-c m f") 'zy/org-agenda-mark-fixed))
-          'append)
 
 
 (defun lzy-org-mode-defaults ()
@@ -187,131 +142,28 @@
 
 (setq org-priority-get-priority-function #'my/org-inherited-priority)
 
-(setq org-agenda-custom-commands
-      `(("u" "Schedule view"
-         ((agenda "" ((org-agenda-span 'day)
-                      (org-super-agenda-groups
-                       '((:name "Today"
-                          :time-grid t
-                          :date today
-                          :todo "TODAY"
-                          :scheduled today
-                          :order 1)))))
-          (alltodo "" ((Org-agenda-overriding-header "")
-                       (org-super-agenda-groups
-                        '(;; Each group has an implicit boolean OR operator between its selectors.
-                          (:discard (:category "Meeting" :tag "Meeting" :tag "Fixed"))
-                          ;;(:discard ())
-                          (:name "Deadline Today"
-                           :deadline today
-                           :face (:background "black"))
-                          (:name "Deadline in 14 days"
-                                 :deadline today
-                                 :face (:background "black"))
-                          (:name "Passed"
-                                 :and (:deadline past :todo ("TODO" "WAITING" "HOLD" "NEXT"))
-                                 :and (:scheduled past :todo ("TODO" "WAITING" "HOLD" "NEXT"))
-                                 :face (:background "#7f1b19"))
-                          (:name "Urgent"
-                                 :and (:priority>= "B" :effort< "0:05" :todo ("TODO" "NEXT"))
-                                 :and (:property ("PRI" "A") :effort< "0:05" :todo ("TODO" "NEXT")))
-                          (:name "Refile"
-                                 :and (:todo ("TODO" "WAITING" "HOLD" "NEXT")
-                                             :tag "REFILE"))
-                          (:discard (:scheduled today))
-                          (:name "Important not scheduled"
-                                 :and (:scheduled nil :priority>= "B" :effort> "0:06" :todo ("TODO" "NEXT"))
-                                 :and (:scheduled nil :priority>= "B" :not (:property "EFFORT") :todo ("TODO" "NEXT"))
-                                 :and (:scheduled nil :property ("PRI" "A") :effort> "0:06" :todo ("TODO" "NEXT"))
-                                 :and (:scheduled nil :property ("PRI" "A") :not (:property "EFFORT") :todo ("TODO" "NEXT")))
-                          (:name "Important scheduled"
-                                 :and (:priority>= "B" :effort> "0:06" :todo ("TODO" "NEXT"))
-                                 :and (:priority>= "B" :not (:property "EFFORT") :todo ("TODO" "NEXT"))
-                                 :and (:property ("PRI" "A") :effort> "0:06" :todo ("TODO" "NEXT"))
-                                 :and (:property ("PRI" "A") :not (:property "EFFORT") :todo ("TODO" "NEXT")))
-                          (:name "Small Stuffs"
-                                 :and (:priority< "B" :effort< "0:05" :todo ("TODO" "NEXT"))
-                                 :and (:not (:property "PRI") :effort< "0:05" :todo ("TODO" "NEXT")))
-                          (:name "Scheduled Future"
-                                 :scheduled future
-                                 :order 8
-                                 :face (:foreground "light gray"))
-                          (:name "Waiting"
-                           :todo "WAITING"
-                           :order 9
-                           :face (:foreground "gray"))
-                          (:name "On hold"
-                           :todo "HOLD"
-                           :order 10
-                           :face (:foreground "gray"))
-                          (:name "Other Items"
-                           :anything
-                                       ;; Show this section after "Today" and "Important", because
-                                       ;; their order is unspecified, defaulting to 0. Sections
-                                       ;; are displayed lowest-number-first.
-                           )))))))
+(require 'lzy-org-agenda)
 
-        ("a" "Action view"
-         ((agenda "" ((org-agenda-span 'day)
-                      (org-super-agenda-groups
-                       '((:name "Today"
-                          :time-grid t
-                          :date today
-                          :todo "TODAY"
-                          :scheduled today
-                          :order 1)))))
-          (alltodo "" ((Org-agenda-overriding-header "")
-                       (org-super-agenda-groups
-                        '(;; Each group has an implicit boolean OR operator between its selectors.
-                          (:discard (:category "Meeting" :tag "Meeting" :tag "Fixed"))
-
-                          ;;(:discard ())
-                          (:name "Deadline Today"
-                           :deadline today
-                           :face (:background "black"))
-                          (:name "Urgent"
-                                 :and (:priority>= "B" :effort< "0:05" :todo ("TODO" "NEXT"))
-                                 :and (:property ("PRI" "A") :effort< "0:05" :todo ("TODO" "NEXT")))
-                          (:name "Passed"
-                                 :and (:deadline past :todo ("TODO" "WAITING" "HOLD" "NEXT"))
-                                 :and (:scheduled past :todo ("TODO" "WAITING" "HOLD" "NEXT"))
-                           :face (:background "#7f1b19"))
-                          (:name "Refile"
-                                 :and (:todo ("TODO" "WAITING" "HOLD" "NEXT")
-                                             :tag "REFILE"))
-                          (:discard (:scheduled today))
-                          (:name "Important not scheduled"
-                                 :and (:scheduled nil :priority>= "B" :effort> "0:06" :todo ("TODO" "NEXT"))
-                                 :and (:scheduled nil :priority>= "B" :not (:property "EFFORT") :todo ("TODO" "NEXT"))
-                                 :and (:scheduled nil :property ("PRI" "A") :effort> "0:06" :todo ("TODO" "NEXT"))
-                                 :and (:scheduled nil :property ("PRI" "A") :not (:property "EFFORT") :todo ("TODO" "NEXT")))
-                          (:name "Important scheduled"
-                                 :and (:priority>= "B" :effort> "0:06" :todo ("TODO" "NEXT"))
-                                 :and (:priority>= "B" :not (:property "EFFORT") :todo ("TODO" "NEXT"))
-                                 :and (:property ("PRI" "A") :effort> "0:06" :todo ("TODO" "NEXT"))
-                                 :and (:property ("PRI" "A") :not (:property "EFFORT") :todo ("TODO" "NEXT")))
-                          (:name "Small Stuffs"
-                                 :and (:priority< "B" :effort< "0:05" :todo ("TODO" "NEXT"))
-                                 :and (:not (:property "PRI") :effort< "0:05" :todo ("TODO" "NEXT")))
-                          (:name "Scheduled Future"
-                                 :scheduled future
-                                 :order 8
-                                 :face (:foreground "light gray"))
-
-                          (:name "Waiting"
-                           :todo "WAITING"
-                           :order 9
-                           :face (:foreground "gray"))
-                          (:name "On hold"
-                           :todo "HOLD"
-                           :order 10
-                           :face (:foreground "gray"))
-                          (:name "Other Items"
-                           :anything
-                                       ;; Show this section after "Today" and "Important", because
-                                       ;; their order is unspecified, defaulting to 0. Sections
-                                       ;; are displayed lowest-number-first.
-                           )))))))))
+;;;;;;;;;;;;;; icalendar configuration ;;;;;;;;;;;
+(setq org-icalendar-categories '(category))
+(setq org-icalendar-use-scheduled '(todo-start event-if-todo-not-done))
+(setq org-icalendar-with-timestamps 'active)
+(setq org-agenda-default-appointment-duration 30)
+(setq org-icalendar-scheduled-summary-prefix "")
+(setq org-icalendar-deadline-summary-prefix "")
+(defvar org-agenda-default-appointment-duration 30)
+(defvar org-caldav-days-in-past 90)
+;;;;;;; org-caldav configuration ;;;;;;;;;;
+;; Note that org-caldav relies on icalendar generated .ics file
+;; So the above configuration affects what gets publish
+(prelude-require-package 'org-caldav)
+;; calendar ID on server
+;; Org filename where new entries from calendar stored
+(setq org-caldav-inbox (expand-file-name "caldav-inbox.org" sharedorg-directory))
+;; Additional Org files to check for calendar events
+(setq org-caldav-files org-agenda-files)
+;; Usually a good idea to set the timezone manually
+(setq org-icalendar-timezone "America/Los_Angeles")
 
 ;;;;;;;;; The following is a mess and need some cleanup ;;;;;;;;;;;;
 
