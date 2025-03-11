@@ -21,8 +21,20 @@
 ;;   (set-face-foreground face (face-attribute 'default :background)))
 ;; (set-face-background 'fringe (face-attribute 'default :background))
 
-
-
+;; If you're using use-package
+(use-package org-modern
+  :ensure t
+  :custom
+  (org-modern-hide-stars nil)         ; Hide the leading stars
+  (org-modern-table nil)              ; Use modern table style (optional)
+  (org-modern-list
+   '((?- . "•")                       ; Default bullet is •
+     (?+ . "➤")                       ; Change + bullet to ➤
+     (?* . "✸")))                     ; Change * bullet to ✸
+  :hook
+  (org-mode . org-modern-mode)
+  (org-agenda-finalize . org-modern-agenda)
+  :config
 (setq
  ;; Edit settings
  org-auto-align-tags nil
@@ -61,6 +73,9 @@
 (setq org-ellipsis "…")
 (set-face-attribute 'org-ellipsis nil :inherit 'default :box nil)
 
-(global-org-modern-mode)
+(global-org-modern-mode))
+  
+
+
 
 (provide 'lzy-org-modern)
