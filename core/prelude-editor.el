@@ -41,7 +41,13 @@
 ;; personal indentation width, while maintaining the style (and
 ;; meaning) of any files you load.
 (setq-default indent-tabs-mode nil)   ;; don't use tabs to indent
-(setq-default tab-width 8)            ;; but maintain correct appearance
+(setq-default tab-width 4)            ;; but maintain correct appearance
+(use-package dtrt-indent
+  :ensure t
+  :config
+  (dtrt-indent-mode 1)
+  (setq dtrt-indent-require-confirmation nil))
+
 
 ;; Newline at end of file
 (setq require-final-newline t)
@@ -221,7 +227,12 @@
       bookmark-save-flag 1)
 
 ;; projectile is a project management mode
-(require 'projectile)
+(use-package projectile
+  :ensure t
+  :config
+  (setq projectile-enable-caching 't)
+  (setq projectile-indexing-method 'alien)
+  (setq projectile-git-command "git ls-files -zco --exclude-standard"))
 (setq projectile-cache-file (expand-file-name  "projectile.cache" prelude-savefile-dir))
 (projectile-mode t)
 
@@ -320,8 +331,14 @@ indent yanked text (with prefix arg don't indent)."
 
 ;; whitespace-mode config
 (require 'whitespace)
-(setq whitespace-line-column 80) ;; limit line length
-(setq whitespace-style '(face tabs empty trailing lines-tail))
+(setq whitespace-line-column 200) ;; limit line length
+(setq whitespace-style '(tab-mark face trailing lines-tail))
+(custom-set-faces
+ '(whitespace-space ((t (:foreground "#555555" :background nil :weight light))))
+ '(whitespace-tab ((t (:foreground "#555555" :background nil :weight light))))
+ '(whitespace-newline ((t (:foreground "#555555" :background nil :weight light)))))
+
+;; Optionally, you can also set the transparency using alpha values if supported
 
 ;; saner regex syntax
 (require 're-builder)
@@ -414,6 +431,12 @@ and file 'filename' will be opened and cursor set on line 'linenumber'"
                                (cons (string-to-number (match-string 2 name))
                                      (string-to-number (or (match-string 3 name) ""))))
                             fn))) files)))
+
+(use-package vlf
+  :ensure t
+  :config
+  (require 'vlf-setup)
+  (setq vlf-application 'dont-ask))
 
 ;; use settings from .editorconfig file when present
 (require 'editorconfig)
