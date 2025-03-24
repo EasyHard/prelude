@@ -2102,6 +2102,8 @@ Late deadlines first, then scheduled, then non-late deadlines"
 (add-hook 'org-after-todo-state-change-hook 'bh/mark-next-parent-tasks-todo  'append)
 (add-hook 'org-after-todo-state-change-hook 'add-clock-as-scheduled  'append)
 (add-hook 'org-clock-in-hook 'bh/mark-next-parent-tasks-todo 'append)
+(add-hook 'org-clock-in-hook 'org-save-all-org-buffers 'append)
+(add-hook 'org-clock-out-hook 'org-save-all-org-buffers 'append)
 
 (setq org-startup-folded t)
 
