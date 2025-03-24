@@ -30,6 +30,7 @@
 
 ;;; Code:
 
+(setq lsp-use-plists t)
 (prelude-require-packages '(lsp-mode
                             lsp-ui))
 
@@ -51,6 +52,13 @@
 (setq lsp-ui-doc-enable t)
 (setq lsp-ui-peek-enable t)
 (setq lsp-ui-peek-always-show t)
+
+
+;; https://emacs-lsp.github.io/lsp-mode/page/performance/
+;; GC threshold
+(setq gc-cons-threshold 400000000)
+(setq read-process-output-max (* 4 1024 1024)) ;; 4mb
+
 
 (provide 'prelude-lsp)
 ;;; prelude-lsp.el ends here
