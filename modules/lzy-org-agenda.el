@@ -162,7 +162,7 @@
                                        ;; their order is unspecified, defaulting to 0. Sections
                                        ;; are displayed lowest-number-first.
                            )))))))
-        ("a" "Action view"
+        (" " "Action view"
          ((agenda "" ((org-agenda-span 'day)
                       (org-super-agenda-groups
                        '((:name "Today"
