@@ -7,6 +7,7 @@
 ;;; Code:
 
 (require 'lzy-copilot-chat)
+(require 'lzy-aider)
 
 (provide 'lzy-llm)
 
