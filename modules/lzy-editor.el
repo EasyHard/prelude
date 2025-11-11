@@ -5,8 +5,8 @@
 ;;;;;;;;;;;;;;;;;
 
 ;;; Code:
-
-
+(dtrt-indent-global-mode 1)
+(require 'lzy-meow)
 
 (provide 'lzy-editor)
 

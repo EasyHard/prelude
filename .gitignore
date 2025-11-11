@@ -37,3 +37,8 @@ abbrev_defs
 org-clock-save.el
 /.org-id-locations
 /diary
+.aider*
+org-caldav-*
+straight/
+org-roam.db
+projects

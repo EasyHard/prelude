@@ -46,7 +46,9 @@
   :ensure t
   :config
   (dtrt-indent-mode 1)
-  (setq dtrt-indent-require-confirmation nil))
+  (setq dtrt-indent-require-confirmation nil)
+  :init
+  (dtrt-indent-mode 1))
 
 
 ;; Newline at end of file

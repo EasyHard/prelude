@@ -114,6 +114,8 @@ by Prelude.")
 (require 'prelude-editor)
 (require 'prelude-global-keybindings)
 
+(require 'lzy-editor)
+
 ;; macOS specific settings
 (when (eq system-type 'darwin)
   (require 'prelude-macos))
