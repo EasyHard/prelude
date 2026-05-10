@@ -12,6 +12,9 @@
 
 (require 'org)
 
+;; vterm builds a C module on first load via CMake; a fresh checkout
+;; needs `cmake', `libtool', and a working C compiler on PATH.
+;; macOS: `brew install cmake libtool'.
 (use-package vterm
   :ensure t
   :defer t)
