@@ -240,11 +240,20 @@ vterms a user might want with line numbers are untouched."
 
 (add-hook 'vterm-mode-hook #'lzy/org-agent--disable-line-numbers)
 
-(defun lzy/org-agent--resync-vterm (win buf)
-  "Fix vterm misalignment when re-displaying BUF in WIN.
+(defcustom lzy/org-agent-resync-delays '(0.1 0.8 2.0)
+  "Seconds at which to attempt `--resync-vterm--once' after open.
+Three attempts cover the spectrum: ~100ms catches the alive-buffer
+case (just needs redisplay to settle); ~800ms covers a freshly
+relaunched agent whose Ink TUI is mid-paint; ~2s is the safety
+net for slow startups.  Each attempt is idempotent."
+  :type '(repeat number)
+  :group 'lzy/org-agent)
+
+(defun lzy/org-agent--resync-vterm--once (win buf)
+  "Single resync pass — see `lzy/org-agent--resync-vterm' for design.
 
 Three steps, ALL required (each alone is insufficient — verified
-empirically on the repro):
+empirically):
 
 1. Disable `display-line-numbers-mode' in BUF.  The line-number gutter
    steals columns from libvterm's grid.  The `vterm-mode-hook'
@@ -263,9 +272,7 @@ empirically on the repro):
    resizes and SIGWINCH arrives, the on-screen text is whatever the
    agent rendered for its prior width — only the agent can re-paint
    its TUI.  Claude Code and Codex (both Ink-based) treat C-l
-   (form feed) as a redraw command and ship with `:redraw-key
-   \"l\"'.  A future agent that uses a different convention can
-   override `:redraw-key', or set it to nil to skip this step."
+   (form feed) as a redraw command."
   (when (and (window-live-p win) (buffer-live-p buf)
              (eq (window-buffer win) buf)
              (with-current-buffer buf (derived-mode-p 'vterm-mode)))
@@ -293,6 +300,18 @@ empirically on the repro):
         (when key
           (ignore-errors
             (vterm-send-key key nil nil t)))))))
+
+(defun lzy/org-agent--resync-vterm (win buf)
+  "Schedule `--resync-vterm--once' at each delay in
+`lzy/org-agent-resync-delays'.  Running synchronously inside
+`lzy/org-agent-open' fires before vterm is responsive — the agent
+CLI needs time to paint its initial UI after spawn, and even the
+alive-buffer path needs redisplay to settle.  Multiple deferred
+attempts cover both fast and slow paths without making either
+hang on the slow case."
+  (dolist (delay lzy/org-agent-resync-delays)
+    (run-with-timer delay nil
+                    #'lzy/org-agent--resync-vterm--once win buf)))
 
 (defun lzy/org-agent--resolve-binary (plist)
   "Return the binary name to launch for PLIST.
