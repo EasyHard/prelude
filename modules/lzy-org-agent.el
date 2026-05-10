@@ -140,8 +140,8 @@ The :cwd value is `expand-file-name'-resolved already, so callers
 should not re-expand.
 
 `AGENT_INITIALIZED' is recognized only when its value is exactly the
-string \"t\" (matching the writer in Task 8); other values count as
-not-initialized."
+string \"t\" (matching `lzy/org-agent--mark-initialized'); other values
+count as not-initialized."
   (unless (and (org-at-heading-p)
                (member "AGENT" (org-get-tags nil t)))
     (user-error "Not on an :AGENT: heading"))
@@ -348,9 +348,10 @@ file does not retrigger `--apply-state'."
          (when (buffer-live-p buf)
            (let ((kill-buffer-query-functions nil))
              (kill-buffer buf))))))
-    ;; TODO(task-16): if :type is 'codex and :session-id is nil, cancel
-    ;; any pending post-launch capture sentinel for this buffer so it
-    ;; doesn't write a session-id for a now-dead session.
+    ;; Known limitation: if :type is 'codex and :session-id is nil
+    ;; (kill happened during the post-launch UUID-capture window), a
+    ;; pending capture sentinel may still write a session-id for a
+    ;; now-dead session. Recovery: lzy/org-agent-relink-codex.
     ;; State file deletion is independent of buffer state — even if the
     ;; vterm crashed and the buffer is already gone, the state file may
     ;; remain.
@@ -370,8 +371,9 @@ file does not retrigger `--apply-state'."
 ;; inserts an :AGENT: heading with the right properties. For claude,
 ;; pre-fills AGENT_SESSION_ID with a fresh UUID (so the first launch goes
 ;; via `claude --session-id <uuid>'). For codex, leaves AGENT_SESSION_ID
-;; absent; Task 15's post-launch capture fills it in after codex has
-;; chosen its own id.
+;; absent; `lzy/org-agent--capture-codex-session-id' fills it in after
+;; codex has chosen its own id (invoked via the registry's
+;; `:post-launch' slot).
 
 (defun lzy/org-agent--capture-uuid ()
   "Return a fresh UUID for use in capture templates (claude pre-fill)."
@@ -608,8 +610,8 @@ or nil.
 
 Uses the cache; on a cache miss OR a stale (dead-buffer) hit, rebuilds
 and retries once before giving up.  The dead-buffer check is load-bearing
-because the next caller (Task 12 watcher) does `org-with-point-at' on
-the result, which crashes on a marker whose buffer was killed."
+because the file-notify watcher does `org-with-point-at' on the result,
+which crashes on a marker whose buffer was killed."
   (let* ((cached (when lzy/org-agent--marker-cache
                    (cdr (assoc id lzy/org-agent--marker-cache)))))
     (if (lzy/org-agent--live-marker-p cached)
@@ -833,15 +835,17 @@ top-level `cwd' for forward-compatibility."
 (defun lzy/org-agent--capture-codex-session-id (plist)
   "Find codex's auto-generated session UUID via mtime-diffing
 `lzy/org-agent-codex-sessions-dir' and write it to AGENT_SESSION_ID on
-the heading at PLIST's :marker. Retries up to 3 times over ~10s; if the
-capture fails, leaves a message recommending `lzy/org-agent-relink-codex'.
+the heading at PLIST's :marker.
+
+Retries up to `lzy/org-agent-codex-capture-attempts' times at
+`lzy/org-agent-codex-capture-interval'-second intervals; if the capture
+fails, leaves a message recommending `lzy/org-agent-relink-codex'.
 
 Invoked by the launcher via the registry's `:post-launch' slot for codex."
   ;; Known limitation: two codex launches in the same cwd in quick
   ;; succession can pick the same newest rollout (whichever codex
-  ;; started second). lzy/org-agent-relink-codex (Task 16) is the
-  ;; user-facing recovery; a stricter per-launch claim set is a
-  ;; future enhancement.
+  ;; started second). `lzy/org-agent-relink-codex' is the user-facing
+  ;; recovery; a stricter per-launch claim set is a future enhancement.
   (let* ((before (current-time))
          (target-cwd (and (plist-get plist :cwd)
                           (file-truename (plist-get plist :cwd))))
@@ -876,8 +880,9 @@ Invoked by the launcher via the registry's `:post-launch' slot for codex."
 ;;;###autoload
 (defun lzy/org-agent-relink-codex ()
   "Pick a codex session UUID and write it to the :AGENT: heading at point.
-Use this when Task 15's auto-capture failed or attributed the wrong
-session (e.g. two same-cwd launches racing). Presents a completing-read
+Use this when the auto-capture in `lzy/org-agent--capture-codex-session-id'
+failed or attributed the wrong session (e.g. two same-cwd launches
+racing). Presents a completing-read
 of all rollout files under `lzy/org-agent-codex-sessions-dir' whose
 recorded cwd matches the heading's AGENT_CWD, newest first; UUIDs
 already attributed to another :AGENT: heading are marked `[claimed]'
