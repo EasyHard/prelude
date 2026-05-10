@@ -239,30 +239,40 @@ vterms a user might want with line numbers are untouched."
 (add-hook 'vterm-mode-hook #'lzy/org-agent--disable-line-numbers)
 
 (defun lzy/org-agent--resync-vterm (win buf)
-  "Force vterm in BUF (showing in WIN) to resync its libvterm grid.
+  "Mirror the manual `C-x b OTHER RET; C-x b VTERM RET' workaround to
+fix vterm grid misalignment after `switch-to-buffer'.
 
-After `switch-to-buffer' on an existing vterm, libvterm may render
-against the window dimensions it cached from a prior display.  vterm
-exposes its size-adjuster via the process's `adjust-window-size-function'
-property (called from `window--adjust-process-windows' on configuration
-change), not via `window-buffer-change-functions' — so swapping the
-window buffer alone doesn't retrigger it.  Call the adjuster directly,
-deferred until redisplay has settled the current window dimensions."
-  (run-with-timer
-   0 nil
-   (lambda (w b)
-     (when (and (window-live-p w)
-                (buffer-live-p b)
-                (eq (window-buffer w) b)
-                (with-current-buffer b (derived-mode-p 'vterm-mode))
-                (fboundp 'vterm--window-adjust-process-window-size))
-       (let ((proc (get-buffer-process b)))
-         (when (process-live-p proc)
-           (with-current-buffer b
-             (ignore-errors
-               (vterm--window-adjust-process-window-size
-                proc (list w))))))))
-   win buf))
+Each side of the cycle gets its own command-loop redisplay, which
+fires `window-configuration-change-hook' and lets vterm's adjuster
+recompute the grid against the now-displayed window dimensions
+(including any display-line-numbers margin).  Doing both
+`set-window-buffer' calls in the same iteration short-circuits the
+hook entirely — that's why the previous timer-deferred direct call
+to the adjuster wasn't enough.
+
+Also defensively disables `display-line-numbers-mode' in BUF: the
+line-number gutter steals columns from libvterm's grid, and the
+once-on-mode-init hook in `vterm-mode-hook' doesn't reach buffers
+that were already running before `lzy-org-agent' was reloaded."
+  (when (and (window-live-p win) (buffer-live-p buf)
+             (eq (window-buffer win) buf)
+             (with-current-buffer buf (derived-mode-p 'vterm-mode)))
+    (with-current-buffer buf
+      (when (bound-and-true-p display-line-numbers-mode)
+        (display-line-numbers-mode -1))
+      (when (bound-and-true-p linum-mode)
+        (linum-mode -1)))
+    (let ((scratch (get-buffer-create " *lzy-org-agent-resync*")))
+      (set-window-buffer win scratch)
+      ;; Defer the switch-back so this command's redisplay cycle
+      ;; settles with the scratch buffer (firing the
+      ;; configuration-change-hook), then a fresh cycle restores
+      ;; the vterm (firing it again, with vterm in the window).
+      (run-with-timer 0 nil
+                      (lambda (w b)
+                        (when (and (window-live-p w) (buffer-live-p b))
+                          (set-window-buffer w b)))
+                      win buf))))
 
 (defun lzy/org-agent--resolve-binary (plist)
   "Return the binary name to launch for PLIST.
