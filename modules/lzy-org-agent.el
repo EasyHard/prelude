@@ -31,6 +31,24 @@ this value after `lzy-org-agent' has loaded has no effect until restart."
 
 (lzy/org-agent--ensure-state-dir)
 
+(defconst lzy/org-agent--inherited-properties
+  '("AGENT_TYPE" "AGENT_CWD" "AGENT_CMD" "AGENT_ARGS" "AGENT_HOST")
+  "Agent properties that inherit from parent headings.
+AGENT_SESSION_ID and AGENT_INITIALIZED are intentionally non-inheritable.")
+
+(cond
+ ;; Already inheriting everything — nothing to do.
+ ((eq org-use-property-inheritance t) nil)
+ ;; List form — add our props to it.
+ ((listp org-use-property-inheritance)
+  (dolist (prop lzy/org-agent--inherited-properties)
+    (add-to-list 'org-use-property-inheritance prop)))
+ ;; Regexp string — user has a custom regexp; warn that they should
+ ;; cover the AGENT_* props themselves.
+ ((stringp org-use-property-inheritance)
+  (message "lzy-org-agent: org-use-property-inheritance is a regexp; ensure it covers %s"
+           (mapconcat 'identity lzy/org-agent--inherited-properties ", "))))
+
 (provide 'lzy-org-agent)
 
 ;;; lzy-org-agent.el ends here
