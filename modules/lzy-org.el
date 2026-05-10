@@ -59,8 +59,8 @@
 ;;     (setq org-agenda-files org-user-agenda-files)
 ;;   (setq org-agenda-files (list sharedorg-directory "~/org" zennote-directory)))
 
-(setq org-directory sharedorg-directory)
-
+(setq org-directory (list sharedorg-directory (expand-file-name "life/" sharedorg-directory )))
+(setq org-agenda-files (list sharedorg-directory (expand-file-name  "life/" sharedorg-directory)))
 (require 'lzy-org-modern)
 
 (setq org-log-done t)
@@ -450,6 +450,70 @@
     ;;        ;; (org-agenda-skip-function 'bh/skip-non-archivable-tasks)
     ;;        (org-tags-match-list-sublevels nil)))
     ))
+
+;; Two views to compare for showing sub-TODOs under their parents.
+;; `C-c a i' -> tags view that keeps non-TODO parents as context items.
+;; `C-c a p' -> org-super-agenda grouped by parent heading.
+(defun lzy/agenda-level-indent ()
+  "Return 2 spaces per outline level, used in `org-agenda-prefix-format'."
+  (make-string (* 2 (1- (or (org-current-level) 1))) ?\s))
+
+(defvar lzy/agenda-refile-mode nil
+  "Filter for `lzy/keep-active-todo-or-ancestor'.
+Values: nil = no filter, \\='with = only REFILE-tagged, \\='without = exclude REFILE.")
+
+(defun lzy/keep-active-todo-or-ancestor ()
+  "Skip-function: keep heading if it (or any descendant) is an active TODO.
+The REFILE tag is filtered per `lzy/agenda-refile-mode' so the same
+function can drive both the Todos and Refile sections."
+  (let* ((subtree-end (save-excursion (org-end-of-subtree t)))
+         (mode lzy/agenda-refile-mode)
+         (active-match-p
+          (lambda (kw tags)
+            (and kw (not (member kw org-done-keywords))
+                 (pcase mode
+                   ('with    (member "REFILE" tags))
+                   ('without (not (member "REFILE" tags)))
+                   (_        t)))))
+         (matches-self
+          (funcall active-match-p (org-get-todo-state) (org-get-tags)))
+         (matches-descendant
+          (save-excursion
+            (forward-line 1)
+            (let ((found nil))
+              (while (and (not found)
+                          (< (point) subtree-end)
+                          (re-search-forward org-todo-line-regexp subtree-end t))
+                (let* ((kw (match-string 2))
+                       (tags (save-excursion
+                               (org-back-to-heading t)
+                               (org-get-tags))))
+                  (when (funcall active-match-p kw tags)
+                    (setq found t))))
+              found))))
+    (if (or matches-self matches-descendant) nil subtree-end)))
+
+(setq org-agenda-custom-commands
+      '(("i" "TODOs split into Todos and Refile sections"
+         ((tags "LEVEL>0"
+                ((lzy/agenda-refile-mode 'without)
+                 (org-agenda-skip-function 'lzy/keep-active-todo-or-ancestor)
+                 (org-tags-match-list-sublevels t)
+                 (org-agenda-prefix-format
+                  '((tags . "%(lzy/agenda-level-indent)%i ")))
+                 (org-agenda-overriding-header "Todos")))
+          (tags "LEVEL>0"
+                ((lzy/agenda-refile-mode 'with)
+                 (org-agenda-skip-function 'lzy/keep-active-todo-or-ancestor)
+                 (org-tags-match-list-sublevels t)
+                 (org-agenda-prefix-format
+                  '((tags . "%(lzy/agenda-level-indent)%i ")))
+                 (org-agenda-overriding-header "Refile")))))
+        ("p" "TODOs grouped by full outline path (super-agenda)"
+         alltodo ""
+         ((org-super-agenda-groups '((:auto-outline-path t)))
+          (org-agenda-prefix-format '((todo . "    %i ")))
+          (org-agenda-overriding-header "TODOs grouped by outline path")))))
 
 ;; Custom agenda command definitions
 ;; (setq org-agenda-custom-commands
