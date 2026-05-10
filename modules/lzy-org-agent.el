@@ -282,7 +282,7 @@ If AGENT_CWD is unset, `default-directory' is used."
 ;; Claude hooks installation (auto-status pipeline)
 ;;
 ;; Installs a small POSIX shell script at ~/.claude/hooks/lzy-org-agent-hook.sh
-;; and merges four hook entries into ~/.claude/settings.json (Stop,
+;; and merges five hook entries into ~/.claude/settings.json (Stop,
 ;; PreToolUse, UserPromptSubmit, Notification + PermissionRequest). The
 ;; script reads Claude's hook payload from stdin and writes a state file at
 ;; <state-dir>/<session-id>.json with `{state, ts, event}'. Emacs file-notify
@@ -426,7 +426,7 @@ Returns a cons (NEW-SETTINGS . DIRTY-P)."
       (cons settings t))))
 
 (defun lzy/org-agent--ensure-claude-hooks ()
-  "Install hook script and wire all four events into ~/.claude/settings.json.
+  "Install hook script and wire all five events into ~/.claude/settings.json.
 Idempotent — safe to call repeatedly. Skips entirely if ~/.claude does not
 exist (Claude not installed). At install time, warns once if neither `jq'
 nor `python3' is on PATH (the hook script needs one of them to parse
