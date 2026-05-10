@@ -88,6 +88,51 @@ session-bearing parent would ambiguously resolve to the parent's session.")
   (message "lzy-org-agent: org-use-property-inheritance has unrecognized value %S; agent properties may not inherit"
            org-use-property-inheritance)))
 
+(defun lzy/org-agent--short-id (id)
+  "Return the first 8 chars of ID, or ID itself if shorter."
+  (if (and id (>= (length id) 8)) (substring id 0 8) (or id "????????")))
+
+(defun lzy/org-agent--buffer-name (type id)
+  "Buffer name for an agent of TYPE (symbol) with session ID (string)."
+  (format "*agent:%s:%s*" (symbol-name type) (lzy/org-agent--short-id id)))
+
+(defun lzy/org-agent--at-point ()
+  "Return a plist describing the agent item at point.
+Resolves properties with org's standard inheritance.
+
+Plist keys: :type :cwd :cmd :args :session-id :initialized :buffer-name :marker.
+
+Signals `user-error' if point is not on a heading tagged :AGENT:."
+  (unless (and (org-at-heading-p)
+               (member "AGENT" (org-get-tags nil t)))
+    (user-error "Not on an :AGENT: heading"))
+  (let* ((type-str (org-entry-get (point) "AGENT_TYPE" t))
+         (type (and type-str (intern type-str)))
+         (cwd-raw (org-entry-get (point) "AGENT_CWD" t))
+         (cwd (and cwd-raw (expand-file-name cwd-raw)))
+         (cmd (org-entry-get (point) "AGENT_CMD" t))
+         (args (org-entry-get (point) "AGENT_ARGS" t))
+         (session-id (org-entry-get (point) "AGENT_SESSION_ID"))
+         (initialized (org-entry-get (point) "AGENT_INITIALIZED"))
+         (id-for-buffer
+          (or session-id
+              ;; `org-id-get-create' requires a file-visiting buffer;
+              ;; fall back to a stable hash of the heading text when
+              ;; the buffer is unsaved (e.g. tests, capture buffers).
+              (condition-case nil
+                  (org-id-get-create)
+                (error
+                 (secure-hash 'sha1
+                              (or (org-get-heading t t t t) "")))))))
+    (list :type type
+          :cwd cwd
+          :cmd cmd
+          :args args
+          :session-id session-id
+          :initialized (and initialized (string= initialized "t"))
+          :buffer-name (lzy/org-agent--buffer-name (or type 'claude) id-for-buffer)
+          :marker (point-marker))))
+
 (provide 'lzy-org-agent)
 
 ;;; lzy-org-agent.el ends here
