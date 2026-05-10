@@ -41,10 +41,12 @@
 (require 'org)
 (require 'json)
 
-;; vterm builds a C module on first load via CMake; a fresh checkout
-;; needs `cmake', `libtool', and a working C compiler on PATH.
-;; macOS: `brew install cmake libtool'.
-(use-package vterm
+;; eat is a pure-elisp terminal emulator — no native module, no
+;; cmake/libtool prerequisites. Chosen over vterm because eat handles
+;; SIGWINCH/resize natively (vterm's libvterm backend cached grid
+;; dimensions in ways that fought with --resume sessions and left the
+;; agent's UI misaligned until a manual redraw).
+(use-package eat
   :ensure t
   :defer t)
 
@@ -227,113 +229,18 @@ the \"Saving file...\" echo so launches don't pollute the minibuffer."
       (get-mru-window nil nil t)))
 
 (defun lzy/org-agent--disable-line-numbers ()
-  "Turn off display-line-numbers-mode and linum-mode in agent vterm buffers.
-Line numbers steal columns from libvterm's grid, causing rendering
-misalignment (text wraps, status bar overflows). We disable them only
-in buffers we own (matched by the `*agent:' name prefix) so other
-vterms a user might want with line numbers are untouched."
+  "Turn off display-line-numbers-mode and linum-mode in agent buffers.
+Line numbers steal columns from the terminal grid, causing rendering
+misalignment.  We disable them only in buffers we own (matched by the
+`*agent:' name prefix) so other eat buffers a user might want with
+line numbers are untouched."
   (when (string-prefix-p "*agent:" (buffer-name))
     (when (bound-and-true-p display-line-numbers-mode)
       (display-line-numbers-mode -1))
     (when (bound-and-true-p linum-mode)
       (linum-mode -1))))
 
-(add-hook 'vterm-mode-hook #'lzy/org-agent--disable-line-numbers)
-
-(defvar-local lzy/org-agent--pending-resync nil
-  "Cons (WINDOW . t) when a one-shot resync is armed in this buffer.
-Cleared by whichever trigger (`after-change-functions' or idle timer)
-fires first; the other becomes a no-op.")
-
-(defun lzy/org-agent--resync-vterm--once (win buf)
-  "Single resync pass — see `lzy/org-agent--resync-vterm' for design.
-
-Three steps, ALL required (each alone is insufficient — verified
-empirically):
-
-1. Disable `display-line-numbers-mode' in BUF.  The line-number gutter
-   steals columns from libvterm's grid.  The `vterm-mode-hook'
-   installed below only fires on fresh mode init, so buffers that
-   were running before `lzy-org-agent' was loaded — or that
-   `global-display-line-numbers-mode' re-enabled — need an explicit
-   toggle here.
-2. Cycle the libvterm grid size: shrink by 1 row+col, then restore.
-   `vterm--set-size' is a no-op when called with the current size,
-   so to force libvterm to re-flow the grid AND deliver SIGWINCH
-   to the agent process, we pass a deliberately-different size
-   first.  Bound `inhibit-read-only' because `vterm--set-size'
-   mutates the buffer.
-3. Send the agent type's `:redraw-key' (looked up from the registry
-   via the buffer name `*agent:<type>:<id>*').  Even after libvterm
-   resizes and SIGWINCH arrives, the on-screen text is whatever the
-   agent rendered for its prior width — only the agent can re-paint
-   its TUI.  Claude Code and Codex (both Ink-based) treat C-l
-   (form feed) as a redraw command."
-  (when (and (window-live-p win) (buffer-live-p buf)
-             (eq (window-buffer win) buf)
-             (with-current-buffer buf (derived-mode-p 'vterm-mode)))
-    (with-current-buffer buf
-      ;; Step 1
-      (when (bound-and-true-p display-line-numbers-mode)
-        (display-line-numbers-mode -1))
-      (when (bound-and-true-p linum-mode)
-        (linum-mode -1))
-      ;; Step 2
-      (let ((rows (window-body-height win))
-            (cols (window-body-width win)))
-        (when (and (boundp 'vterm--term) vterm--term
-                   (> rows 2) (> cols 2))
-          (let ((inhibit-read-only t))
-            (ignore-errors
-              (vterm--set-size vterm--term (1- rows) (1- cols))
-              (vterm--set-size vterm--term rows cols)))))
-      ;; Step 3
-      (let* ((name (buffer-name buf))
-             (type (and (string-match "\\*agent:\\([^:]+\\):" name)
-                        (intern (match-string 1 name))))
-             (entry (and type (cdr (assq type lzy/org-agent-types))))
-             (key (plist-get entry :redraw-key)))
-        (when key
-          (ignore-errors
-            (vterm-send-key key nil nil t)))))))
-
-(defun lzy/org-agent--maybe-fire-resync (&rest _)
-  "If a resync is armed in the current buffer, run it and disarm.
-Used as both an `after-change-functions' hook and an idle-timer
-callback (which uses no args; the `&rest _' tolerates both)."
-  (when lzy/org-agent--pending-resync
-    (let ((win (car lzy/org-agent--pending-resync)))
-      (setq-local lzy/org-agent--pending-resync nil)
-      (remove-hook 'after-change-functions
-                   #'lzy/org-agent--maybe-fire-resync t)
-      (when (window-live-p win)
-        (lzy/org-agent--resync-vterm--once win (current-buffer))))))
-
-(defun lzy/org-agent--resync-vterm (win buf)
-  "Arm a one-shot resync that fires when vterm becomes responsive.
-
-Two event-driven triggers, whichever wins first; the other becomes
-a no-op via the buffer-local `lzy/org-agent--pending-resync' flag:
-
-- `after-change-functions' (buffer-local).  Fires on the agent's
-  first output to BUF — the natural \"agent is up\" signal for the
-  freshly-relaunched case where there's a startup drag before vterm
-  is responsive.
-- `run-with-idle-timer 0' — fires once Emacs goes idle (i.e., the
-  current command has returned and redisplay has settled).  Handles
-  the alive-buffer case where the agent is already running and may
-  produce no new output for us to trigger on."
-  (with-current-buffer buf
-    (setq-local lzy/org-agent--pending-resync (cons win t))
-    (add-hook 'after-change-functions
-              #'lzy/org-agent--maybe-fire-resync nil t))
-  (run-with-idle-timer
-   0 nil
-   (lambda (b)
-     (when (buffer-live-p b)
-       (with-current-buffer b
-         (lzy/org-agent--maybe-fire-resync))))
-   buf))
+(add-hook 'eat-mode-hook #'lzy/org-agent--disable-line-numbers)
 
 (defun lzy/org-agent--resolve-binary (plist)
   "Return the binary name to launch for PLIST.
@@ -343,16 +250,15 @@ Falls back from AGENT_CMD to the registry's `:binary'."
                  :binary)))
 
 (defun lzy/org-agent--launch (plist)
-  "Launch an agent CLI in a fresh `vterm' buffer based on PLIST.
+  "Launch an agent CLI in a fresh `eat' buffer based on PLIST.
 PLIST is the resolved item plist from `lzy/org-agent--at-point'.
 Returns the new buffer.
 
 Caller is responsible for validating that BINARY is on PATH and CWD
 exists, and for ensuring no buffer named `:buffer-name' is already
-alive (`vterm' would otherwise create a uniquified `*name*<2>' that
-defeats the resolver's identity guarantee). `lzy/org-agent-open'
-performs those checks before delegating here."
-  (require 'vterm)
+alive.  The buffer is displayed before `eat-exec' so eat can read
+the actual window dimensions for its initial grid sizing."
+  (require 'eat)
   (let* ((type (plist-get plist :type))
          (entry (cdr (assq type lzy/org-agent-types))))
     (unless entry (user-error "Unknown AGENT_TYPE: %S" type))
@@ -363,15 +269,25 @@ performs those checks before delegating here."
            (cli-args (lzy/org-agent--build-cli-args entry plist))
            (full-cmd (mapconcat #'shell-quote-argument
                                 (cons binary cli-args) " "))
-           (buffer-name (plist-get plist :buffer-name)))
-      (let ((default-directory (file-name-as-directory cwd))
-            (vterm-shell full-cmd))
-        (vterm buffer-name))
-      (unless (plist-get plist :initialized)
-        (lzy/org-agent--mark-initialized (plist-get plist :marker)))
-      (when-let ((post (plist-get entry :post-launch)))
-        (when (fboundp post) (funcall post plist)))
-      (get-buffer buffer-name))))
+           (buffer-name (plist-get plist :buffer-name))
+           (buf (get-buffer-create buffer-name)))
+      (with-current-buffer buf
+        (unless (eq major-mode 'eat-mode)
+          (eat-mode))
+        ;; eat-exec reads dimensions from the buffer's window; ensure
+        ;; the buffer is displayed before exec.
+        (unless (get-buffer-window buf t)
+          (display-buffer buf))
+        (let ((default-directory (file-name-as-directory cwd)))
+          (unless (and (boundp 'eat-terminal) eat-terminal
+                       (eat-term-parameter eat-terminal 'eat--process))
+            (eat-exec buf buffer-name "/usr/bin/env" nil
+                      (list "sh" "-c" full-cmd))))
+        (unless (plist-get plist :initialized)
+          (lzy/org-agent--mark-initialized (plist-get plist :marker)))
+        (when-let ((post (plist-get entry :post-launch)))
+          (when (fboundp post) (funcall post plist))))
+      buf)))
 
 ;;;###autoload
 (defun lzy/org-agent-open ()
@@ -390,17 +306,16 @@ If AGENT_CWD is unset, `default-directory' is used."
          (existing (get-buffer buffer-name))
          (alive (and existing
                      (with-current-buffer existing
-                       (and (derived-mode-p 'vterm-mode)
-                            (process-live-p (get-buffer-process existing))))))
+                       (and (derived-mode-p 'eat-mode)
+                            (let ((proc (get-buffer-process existing)))
+                              (and proc (process-live-p proc)))))))
          (target-window (lzy/org-agent--mru-window)))
     (cond
      (alive
       (if target-window
           (progn (select-window target-window)
-                 (switch-to-buffer existing)
-                 (lzy/org-agent--resync-vterm target-window existing))
-        (pop-to-buffer-same-window existing)
-        (lzy/org-agent--resync-vterm (selected-window) existing)))
+                 (switch-to-buffer existing))
+        (pop-to-buffer-same-window existing)))
      (t
       ;; Free up the buffer name without losing the prior session's
       ;; transcript: rename instead of kill. The :dead-HHMMSS suffix +
@@ -416,16 +331,18 @@ If AGENT_CWD is unset, `default-directory' is used."
         (when (and binary (not (executable-find binary)))
           (user-error "Agent binary %S not on PATH (set AGENT_CMD on the heading or install the %s CLI)"
                       binary (plist-get plist :type))))
+      ;; Park on target-window so --launch's display-buffer + eat-exec
+      ;; both see the right window dimensions.
+      (when target-window (select-window target-window))
       (let ((buf (lzy/org-agent--launch plist)))
         (when (and buf target-window)
           (select-window target-window)
-          (switch-to-buffer buf)
-          (lzy/org-agent--resync-vterm target-window buf)))))))
+          (switch-to-buffer buf)))))))
 
 ;;;###autoload
 (defun lzy/org-agent-kill ()
   "Kill the agent buffer for the :AGENT: item at point.
-Sends `/exit' + RET to the vterm (Claude's documented graceful-shutdown
+Sends `/exit' + RET to the agent (Claude's documented graceful-shutdown
 slash command), then force-kills the buffer after a 2s grace period if
 still alive.  Also deletes the session's state file under
 `lzy/org-agent-state-dir' so the watcher doesn't reapply a stale state.
@@ -449,12 +366,14 @@ file does not retrigger `--apply-state'."
     (when (buffer-live-p buf)
       (setq did-something t)
       (with-current-buffer buf
-        (when (and (derived-mode-p 'vterm-mode)
-                   (process-live-p (get-buffer-process buf)))
-          ;; Send /exit + RET. vterm-send-return is the documented way to
-          ;; submit; vterm-send-string alone leaves the line unsubmitted.
-          (vterm-send-string "/exit")
-          (vterm-send-return)))
+        (when (and (derived-mode-p 'eat-mode)
+                   (let ((proc (get-buffer-process buf)))
+                     (and proc (process-live-p proc)))
+                   (boundp 'eat-terminal) eat-terminal)
+          ;; "/exit\C-m" = "/exit" + carriage return, which the agent
+          ;; CLI receives as the submitted slash command.
+          (ignore-errors
+            (eat-term-send-string eat-terminal "/exit\C-m"))))
       ;; Give the agent ~2s to shut down cleanly, then force-kill.
       (run-at-time
        2 nil
@@ -467,8 +386,8 @@ file does not retrigger `--apply-state'."
     ;; pending capture sentinel may still write a session-id for a
     ;; now-dead session. Recovery: lzy/org-agent-relink-codex.
     ;; State file deletion is independent of buffer state — even if the
-    ;; vterm crashed and the buffer is already gone, the state file may
-    ;; remain.
+    ;; terminal crashed and the buffer is already gone, the state file
+    ;; may remain.
     (when session-id
       (let ((path (expand-file-name (concat session-id ".json")
                                     lzy/org-agent-state-dir)))
@@ -1006,7 +925,7 @@ Sets AGENT_INITIALIZED=t after the write (the chosen rollout already
 exists on disk; next `lzy/org-agent-open' should use `codex resume',
 not a fresh launch). Overwrites any existing AGENT_SESSION_ID.
 
-If a previously-launched vterm buffer was keyed on the old UUID, it
+If a previously-launched terminal buffer was keyed on the old UUID, it
 is left alive (its scrollback may be useful); kill it manually with
 `C-x k' if you don't need it."
   (interactive)
