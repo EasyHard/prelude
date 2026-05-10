@@ -458,25 +458,17 @@
   "Return 2 spaces per outline level, used in `org-agenda-prefix-format'."
   (make-string (* 2 (1- (or (org-current-level) 1))) ?\s))
 
-(defvar lzy/agenda-refile-mode nil
-  "Filter for `lzy/keep-active-todo-or-ancestor'.
-Values: nil = no filter, \\='with = only REFILE-tagged, \\='without = exclude REFILE.")
+(defun lzy/active-todo-p (kw _tags)
+  "Predicate: KW is an active (not-done) TODO keyword."
+  (and kw (not (member kw org-done-keywords))))
 
-(defun lzy/keep-active-todo-or-ancestor ()
-  "Skip-function: keep heading if it (or any descendant) is an active TODO.
-The REFILE tag is filtered per `lzy/agenda-refile-mode' so the same
-function can drive both the Todos and Refile sections."
+(defun lzy/keep-todo-or-ancestor (predicate)
+  "Skip-function builder: keep heading if it or any descendant matches PREDICATE.
+PREDICATE is called as (PREDICATE KW TAGS), where KW is the TODO
+keyword (or nil) and TAGS is the inherited tag list."
   (let* ((subtree-end (save-excursion (org-end-of-subtree t)))
-         (mode lzy/agenda-refile-mode)
-         (active-match-p
-          (lambda (kw tags)
-            (and kw (not (member kw org-done-keywords))
-                 (pcase mode
-                   ('with    (member "REFILE" tags))
-                   ('without (not (member "REFILE" tags)))
-                   (_        t)))))
          (matches-self
-          (funcall active-match-p (org-get-todo-state) (org-get-tags)))
+          (funcall predicate (org-get-todo-state) (org-get-tags)))
          (matches-descendant
           (save-excursion
             (forward-line 1)
@@ -488,7 +480,7 @@ function can drive both the Todos and Refile sections."
                        (tags (save-excursion
                                (org-back-to-heading t)
                                (org-get-tags))))
-                  (when (funcall active-match-p kw tags)
+                  (when (funcall predicate kw tags)
                     (setq found t))))
               found))))
     (if (or matches-self matches-descendant) nil subtree-end)))
@@ -496,15 +488,23 @@ function can drive both the Todos and Refile sections."
 (setq org-agenda-custom-commands
       '(("i" "TODOs split into Todos and Refile sections"
          ((tags "LEVEL>0"
-                ((lzy/agenda-refile-mode 'without)
-                 (org-agenda-skip-function 'lzy/keep-active-todo-or-ancestor)
+                ((org-agenda-skip-function
+                  (lambda ()
+                    (lzy/keep-todo-or-ancestor
+                     (lambda (kw tags)
+                       (and (lzy/active-todo-p kw tags)
+                            (not (member "REFILE" tags)))))))
                  (org-tags-match-list-sublevels t)
                  (org-agenda-prefix-format
                   '((tags . "%(lzy/agenda-level-indent)%i ")))
                  (org-agenda-overriding-header "Todos")))
           (tags "LEVEL>0"
-                ((lzy/agenda-refile-mode 'with)
-                 (org-agenda-skip-function 'lzy/keep-active-todo-or-ancestor)
+                ((org-agenda-skip-function
+                  (lambda ()
+                    (lzy/keep-todo-or-ancestor
+                     (lambda (kw tags)
+                       (and (lzy/active-todo-p kw tags)
+                            (member "REFILE" tags))))))
                  (org-tags-match-list-sublevels t)
                  (org-agenda-prefix-format
                   '((tags . "%(lzy/agenda-level-indent)%i ")))
