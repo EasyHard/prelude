@@ -34,7 +34,11 @@ this value after `lzy-org-agent' has loaded has no effect until restart."
 (defconst lzy/org-agent--inherited-properties
   '("AGENT_TYPE" "AGENT_CWD" "AGENT_CMD" "AGENT_ARGS" "AGENT_HOST")
   "Agent properties that inherit from parent headings.
-AGENT_SESSION_ID and AGENT_INITIALIZED are intentionally non-inheritable.")
+AGENT_SESSION_ID and AGENT_INITIALIZED are intentionally non-inheritable:
+each agent session owns its own ID and init state, so children must not
+inherit a parent session's identity.  The session-id -> marker cache
+relies on this — if AGENT_SESSION_ID inherited, a child of a
+session-bearing parent would ambiguously resolve to the parent's session.")
 
 (cond
  ;; Already inheriting everything — nothing to do.
@@ -47,7 +51,10 @@ AGENT_SESSION_ID and AGENT_INITIALIZED are intentionally non-inheritable.")
  ;; cover the AGENT_* props themselves.
  ((stringp org-use-property-inheritance)
   (message "lzy-org-agent: org-use-property-inheritance is a regexp; ensure it covers %s"
-           (mapconcat 'identity lzy/org-agent--inherited-properties ", "))))
+           (mapconcat 'identity lzy/org-agent--inherited-properties ", ")))
+ (t
+  (message "lzy-org-agent: org-use-property-inheritance has unrecognized value %S; agent properties may not inherit"
+           org-use-property-inheritance)))
 
 (provide 'lzy-org-agent)
 
