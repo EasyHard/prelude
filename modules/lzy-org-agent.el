@@ -165,32 +165,42 @@ on the heading."
          (initialized (plist-get plist :initialized))
          (template (if (and id initialized)
                        (plist-get entry :launch-resume)
-                     (plist-get entry :launch-fresh)))
-         (args (lzy/org-agent--splice-id template id))
-         (extra (plist-get plist :args)))
-    (when extra
-      (setq args (append args (split-string-and-unquote extra))))
-    args))
+                     (plist-get entry :launch-fresh))))
+    ;; Guard the corruption case: an item flagged initialized but with
+    ;; no session id would splice nil into the template and trip
+    ;; shell-quote-argument with a confusing wrong-type-argument error.
+    (when (and (memq :id template) (not (stringp id)))
+      (user-error "Agent item is initialized but has no AGENT_SESSION_ID"))
+    (let ((args (lzy/org-agent--splice-id template id))
+          (extra (plist-get plist :args)))
+      (when extra
+        (setq args (append args (split-string-and-unquote extra))))
+      args)))
 
 (defun lzy/org-agent--launch (plist)
   "Launch an agent CLI in a fresh `vterm' buffer based on PLIST.
 PLIST is the resolved item plist from `lzy/org-agent--at-point'.
-Returns the new buffer."
+Returns the new buffer.
+
+Caller is responsible for validating that BINARY is on PATH and CWD
+exists, and for ensuring no buffer named `:buffer-name' is already
+alive (`vterm' would otherwise create a uniquified `*name*<2>' that
+defeats the resolver's identity guarantee). `lzy/org-agent-open'
+performs those checks before delegating here."
   (require 'vterm)
   (let* ((type (plist-get plist :type))
-         (entry (cdr (assq type lzy/org-agent-types)))
-         (_ (unless entry (user-error "Unknown AGENT_TYPE: %S" type)))
-         (cwd (or (plist-get plist :cwd) default-directory))
-         (binary (or (plist-get plist :cmd) (plist-get entry :binary)))
-         (cli-args (lzy/org-agent--build-cli-args entry plist))
-         (full-cmd (mapconcat #'shell-quote-argument
-                              (cons binary cli-args) " "))
-         (buffer-name (plist-get plist :buffer-name)))
-    (let ((default-directory (file-name-as-directory cwd))
-          (vterm-shell full-cmd)
-          (vterm-buffer-name buffer-name))
-      (vterm buffer-name))
-    (get-buffer buffer-name)))
+         (entry (cdr (assq type lzy/org-agent-types))))
+    (unless entry (user-error "Unknown AGENT_TYPE: %S" type))
+    (let* ((cwd (or (plist-get plist :cwd) default-directory))
+           (binary (or (plist-get plist :cmd) (plist-get entry :binary)))
+           (cli-args (lzy/org-agent--build-cli-args entry plist))
+           (full-cmd (mapconcat #'shell-quote-argument
+                                (cons binary cli-args) " "))
+           (buffer-name (plist-get plist :buffer-name)))
+      (let ((default-directory (file-name-as-directory cwd))
+            (vterm-shell full-cmd))
+        (vterm buffer-name))
+      (get-buffer buffer-name))))
 
 (provide 'lzy-org-agent)
 
