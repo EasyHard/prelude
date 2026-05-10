@@ -512,6 +512,90 @@ the result, which crashes on a marker whose buffer was killed."
 
 (add-hook 'org-mode-hook #'lzy/org-agent--install-invalidate-on-save)
 
+;; ---------------------------------------------------------------------------
+;; file-notify watcher: state file -> org keyword
+;;
+;; The Claude hook script writes `<session-id>.json' to
+;; `lzy/org-agent-state-dir' on every event. We watch the directory (not
+;; individual files — macOS kqueue can't detect rename-replace on a file
+;; fd, and the hook uses mktemp+mv) and flip the org TODO keyword on the
+;; matching :AGENT: heading.
+
+(require 'filenotify)
+
+(defvar lzy/org-agent--watch-descriptor nil
+  "Active `file-notify' watch handle for `lzy/org-agent-state-dir'.")
+
+(defun lzy/org-agent--read-state-file (path)
+  "Return the parsed JSON object at PATH, or nil on any error."
+  (when (file-readable-p path)
+    (with-temp-buffer
+      (insert-file-contents path)
+      (let ((json-object-type 'alist))
+        (ignore-errors (json-read))))))
+
+(defun lzy/org-agent--apply-state (session-id state)
+  "Flip the org TODO keyword on the heading matching SESSION-ID to STATE.
+STATE must be one of \"AGNT\", \"INPT\", \"DONE\". No-op if no heading
+matches (orphaned state file) or STATE is unrecognized."
+  (let ((marker (lzy/org-agent--marker-for-session session-id)))
+    (when (and marker (member state '("AGNT" "INPT" "DONE")))
+      (org-with-point-at marker
+        (let ((org-after-todo-state-change-hook nil)
+              (org-log-done nil))
+          (org-todo state))
+        (when (buffer-file-name)
+          (let ((save-silently t))
+            (save-buffer)))))))
+
+(defun lzy/org-agent--state-changed (event)
+  "`file-notify' callback for the state directory.
+EVENT is `(DESCRIPTOR ACTION FILE ...)'. We only act on `created' or
+`changed' events whose FILE looks like `<session-id>.json' (ignoring
+the hook script's `.tmp.*' staging files)."
+  (let ((action (nth 1 event))
+        (path (nth 2 event)))
+    (when (and path
+               (memq action '(created changed))
+               (let ((name (file-name-nondirectory path)))
+                 (and (string-suffix-p ".json" name)
+                      (not (string-prefix-p "." name)))))
+      (let* ((data (lzy/org-agent--read-state-file path))
+             (state (and data (alist-get 'state data)))
+             (session-id (file-name-base path)))
+        (when state
+          (lzy/org-agent--apply-state session-id state))))))
+
+(defun lzy/org-agent--start-watcher ()
+  "Start (or restart) the file-notify watch on `lzy/org-agent-state-dir'."
+  (when lzy/org-agent--watch-descriptor
+    (ignore-errors
+      (file-notify-rm-watch lzy/org-agent--watch-descriptor)))
+  (lzy/org-agent--ensure-state-dir)
+  (setq lzy/org-agent--watch-descriptor
+        (file-notify-add-watch
+         lzy/org-agent-state-dir
+         '(change)
+         #'lzy/org-agent--state-changed)))
+
+(defun lzy/org-agent--catch-up ()
+  "Apply every state file already on disk.
+Covers state-changes that landed while Emacs was off (hook events fire
+the moment Claude transitions; if Emacs wasn't running, the only record
+is the on-disk JSON)."
+  (when (file-directory-p lzy/org-agent-state-dir)
+    (dolist (path (directory-files lzy/org-agent-state-dir t "\\.json\\'"))
+      (let* ((data (lzy/org-agent--read-state-file path))
+             (state (and data (alist-get 'state data)))
+             (session-id (file-name-base path)))
+        (when state
+          (lzy/org-agent--apply-state session-id state))))))
+
+;; Start the watcher on module load. Catch-up runs idle so we don't block
+;; loading on org-map-entries walks of every agenda file.
+(lzy/org-agent--start-watcher)
+(run-with-idle-timer 2 nil #'lzy/org-agent--catch-up)
+
 (provide 'lzy-org-agent)
 
 ;;; lzy-org-agent.el ends here
