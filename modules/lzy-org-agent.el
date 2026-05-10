@@ -281,10 +281,14 @@ If AGENT_CWD is unset, `default-directory' is used."
 ;;;###autoload
 (defun lzy/org-agent-kill ()
   "Kill the agent buffer for the :AGENT: item at point.
-Sends `/exit' + RET to the vterm (graceful shutdown for Claude/Codex),
-then force-kills the buffer after a 2s grace period if still alive.
-Also deletes the session's state file under
+Sends `/exit' + RET to the vterm (Claude's documented graceful-shutdown
+slash command), then force-kills the buffer after a 2s grace period if
+still alive.  Also deletes the session's state file under
 `lzy/org-agent-state-dir' so the watcher doesn't reapply a stale state.
+
+Codex does not support `/exit' as a slash command; for codex sessions
+the string is harmless (echoed as a prompt at worst) and the force-kill
+still cleans up.
 
 Leaves the org keyword unchanged — user marks DONE manually when the
 work is finished. Leaves AGENT_INITIALIZED unchanged so the next
@@ -296,8 +300,10 @@ file does not retrigger `--apply-state'."
   (let* ((plist (lzy/org-agent--at-point))
          (buffer-name (plist-get plist :buffer-name))
          (session-id (plist-get plist :session-id))
-         (buf (get-buffer buffer-name)))
+         (buf (get-buffer buffer-name))
+         (did-something nil))
     (when (buffer-live-p buf)
+      (setq did-something t)
       (with-current-buffer buf
         (when (and (derived-mode-p 'vterm-mode)
                    (process-live-p (get-buffer-process buf)))
@@ -312,6 +318,9 @@ file does not retrigger `--apply-state'."
          (when (buffer-live-p buf)
            (let ((kill-buffer-query-functions nil))
              (kill-buffer buf))))))
+    ;; TODO(task-16): if :type is 'codex and :session-id is nil, cancel
+    ;; any pending post-launch capture sentinel for this buffer so it
+    ;; doesn't write a session-id for a now-dead session.
     ;; State file deletion is independent of buffer state — even if the
     ;; vterm crashed and the buffer is already gone, the state file may
     ;; remain.
@@ -319,8 +328,10 @@ file does not retrigger `--apply-state'."
       (let ((path (expand-file-name (concat session-id ".json")
                                     lzy/org-agent-state-dir)))
         (when (file-exists-p path)
+          (setq did-something t)
           (delete-file path))))
-    (message "Killed agent: %s" buffer-name)))
+    (message (if did-something "Killed agent: %s" "No live agent or state for: %s")
+             buffer-name)))
 
 ;; ---------------------------------------------------------------------------
 ;; Claude hooks installation (auto-status pipeline)
