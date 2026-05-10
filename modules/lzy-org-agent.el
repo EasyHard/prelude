@@ -348,7 +348,6 @@ file does not retrigger `--apply-state'."
   (require 'org-id)
   (org-id-uuid))
 
-;;;###autoload
 (defun lzy/org-agent--capture-template-string ()
   "Return the org-capture template body string with ${TYPE}/${UUID}/${CWD}
 slots filled in based on user prompts. Called as a function-form template
