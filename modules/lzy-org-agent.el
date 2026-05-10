@@ -102,7 +102,17 @@ Resolves properties with org's standard inheritance.
 
 Plist keys: :type :cwd :cmd :args :session-id :initialized :buffer-name :marker.
 
-Signals `user-error' if point is not on a heading tagged :AGENT:."
+Signals `user-error' if point is not on a heading tagged :AGENT:.
+
+The :AGENT: tag must be present directly on the heading; an inherited
+:AGENT: tag is not enough.
+
+The :cwd value is `expand-file-name'-resolved already, so callers
+should not re-expand.
+
+`AGENT_INITIALIZED' is recognized only when its value is exactly the
+string \"t\" (matching the writer in Task 8); other values count as
+not-initialized."
   (unless (and (org-at-heading-p)
                (member "AGENT" (org-get-tags nil t)))
     (user-error "Not on an :AGENT: heading"))
@@ -115,22 +125,26 @@ Signals `user-error' if point is not on a heading tagged :AGENT:."
          (session-id (org-entry-get (point) "AGENT_SESSION_ID"))
          (initialized (org-entry-get (point) "AGENT_INITIALIZED"))
          (id-for-buffer
+          ;; Pure: read existing :ID: if present, never create one.
+          ;; Fall back to a stable hash that includes the buffer's
+          ;; file name so two codex headings with the same title in
+          ;; different files don't collide on placeholder buffer name.
           (or session-id
-              ;; `org-id-get-create' requires a file-visiting buffer;
-              ;; fall back to a stable hash of the heading text when
-              ;; the buffer is unsaved (e.g. tests, capture buffers).
-              (condition-case nil
-                  (org-id-get-create)
-                (error
-                 (secure-hash 'sha1
-                              (or (org-get-heading t t t t) "")))))))
+              (org-id-get nil nil)
+              (secure-hash
+               'sha1
+               (concat (or (buffer-file-name) "")
+                       "\0"
+                       (or (org-get-heading t t t t) ""))))))
+    (unless type
+      (user-error "Missing AGENT_TYPE on :AGENT: heading"))
     (list :type type
           :cwd cwd
           :cmd cmd
           :args args
           :session-id session-id
           :initialized (and initialized (string= initialized "t"))
-          :buffer-name (lzy/org-agent--buffer-name (or type 'claude) id-for-buffer)
+          :buffer-name (lzy/org-agent--buffer-name type id-for-buffer)
           :marker (point-marker))))
 
 (provide 'lzy-org-agent)
