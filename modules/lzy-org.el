@@ -710,12 +710,48 @@ RELATION is \\='sibling or \\='child."
 
 (define-key lzy/org-agenda-extras-map (kbd "M-<return>") #'lzy/org-agenda-capture-sibling)
 (define-key lzy/org-agenda-extras-map (kbd "S-<return>") #'lzy/org-agenda-capture-child)
+;; Swap `k' and `C-k': default has `k' = capture, `C-k' = kill. Make `k'
+;; the destructive one (closer to dired/ibuffer muscle memory) and put
+;; capture behind the chord.
+(define-key lzy/org-agenda-extras-map (kbd "k")   #'org-agenda-kill)
+(define-key lzy/org-agenda-extras-map (kbd "C-k") #'org-agenda-capture)
+
+
+(defun lzy/org-agenda-switch-to ()
+  "Like `org-agenda-switch-to', but reuse a non-sidebar window when called
+from inside the ORG Todo sidebar -- otherwise it would pop a new window
+because the sidebar window is dedicated."
+  (interactive)
+  (if (not (eq (selected-window) (lzy/org-todo-sidebar--window)))
+      (org-agenda-switch-to)
+    (let* ((marker (or (org-get-at-bol 'org-marker)
+                       (org-get-at-bol 'org-hd-marker))))
+      (unless marker (user-error "No agenda item at point"))
+      (let ((target (or (get-mru-window nil nil t t)
+                        (get-mru-window nil nil t))))
+        (unless target (user-error "No other window to switch to"))
+        (select-window target)
+        (switch-to-buffer (marker-buffer marker))
+        (widen)
+        (goto-char (marker-position marker))
+        (when (derived-mode-p 'org-mode)
+          (org-fold-show-entry)
+          (org-fold-show-context 'agenda))))))
+
+(define-key lzy/org-agenda-extras-map (kbd "RET") #'lzy/org-agenda-switch-to)
 
 (define-minor-mode lzy/org-agenda-extras-mode
   "Extra keybindings for org-agenda buffers."
   :keymap lzy/org-agenda-extras-map)
 
 (add-hook 'org-agenda-mode-hook #'lzy/org-agenda-extras-mode)
+
+(defun lzy/org-agenda-disable-meow ()
+  "Turn off `meow-mode' buffer-locally in org-agenda buffers."
+  (when (fboundp 'meow-mode)
+    (meow-mode -1)))
+
+(add-hook 'org-agenda-mode-hook #'lzy/org-agenda-disable-meow)
 
 ;; Custom agenda command definitions
 ;; (setq org-agenda-custom-commands
