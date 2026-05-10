@@ -178,11 +178,17 @@ on the heading."
       args)))
 
 (defun lzy/org-agent--mark-initialized (marker)
-  "Set AGENT_INITIALIZED=t on the heading at MARKER and save its buffer."
+  "Set AGENT_INITIALIZED=t on the heading at MARKER and save its buffer.
+Errors loudly if MARKER no longer points at a heading (e.g. the user
+deleted the heading between `--at-point' resolution and now).  Suppresses
+the \"Saving file...\" echo so launches don't pollute the minibuffer."
   (org-with-point-at marker
+    (unless (org-at-heading-p)
+      (error "lzy/org-agent: marker no longer points at a heading"))
     (org-entry-put (point) "AGENT_INITIALIZED" "t")
     (when (buffer-file-name)
-      (save-buffer))))
+      (let ((save-silently t))
+        (save-buffer)))))
 
 (defun lzy/org-agent--launch (plist)
   "Launch an agent CLI in a fresh `vterm' buffer based on PLIST.
