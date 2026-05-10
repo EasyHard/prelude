@@ -693,6 +693,95 @@ is the on-disk JSON)."
 (lzy/org-agent--start-watcher)
 (run-with-idle-timer 2 nil #'lzy/org-agent--catch-up)
 
+;; ---------------------------------------------------------------------------
+;; Codex post-launch UUID capture
+;;
+;; Codex generates its own session UUID and writes a rollout JSONL file at
+;; `~/.codex/sessions/YYYY/MM/DD/rollout-<ts>-<uuid>.jsonl' on session start.
+;; Unlike Claude, codex does not accept `--session-id' for fresh launches,
+;; so we cannot pre-fill the UUID at capture time. Instead, after launching
+;; codex (via `lzy/org-agent--launch'), we poll `~/.codex/sessions/' for
+;; the new rollout file matching our agent's cwd, extract the UUID, and
+;; write it back to AGENT_SESSION_ID on the heading. Subsequent launches
+;; then use `codex resume <uuid>'.
+
+(defcustom lzy/org-agent-codex-sessions-dir
+  (expand-file-name "~/.codex/sessions/")
+  "Top-level directory under which codex writes session rollout JSONL files."
+  :type 'directory
+  :group 'lzy/org-agent)
+
+(defun lzy/org-agent--codex-rollouts-newer-than (cutoff)
+  "Return list of `(path . mtime)' pairs for rollout files newer than CUTOFF.
+Sorted newest first."
+  (let (results)
+    (when (file-directory-p lzy/org-agent-codex-sessions-dir)
+      (dolist (path (directory-files-recursively
+                     lzy/org-agent-codex-sessions-dir
+                     "rollout-.*\\.jsonl\\'"))
+        (let ((mtime (file-attribute-modification-time
+                      (file-attributes path))))
+          (when (time-less-p cutoff mtime)
+            (push (cons path mtime) results)))))
+    (sort results (lambda (a b) (time-less-p (cdr b) (cdr a))))))
+
+(defun lzy/org-agent--codex-rollout-cwd (path)
+  "Peek line 1 of a codex rollout JSONL and return its `cwd' field, if any."
+  (condition-case nil
+      (with-temp-buffer
+        ;; Read just the first line — rollouts can be MB-sized.
+        (insert-file-contents path nil 0 16384)
+        (goto-char (point-min))
+        (let ((json-object-type 'alist))
+          (alist-get 'cwd (json-read))))
+    ((file-missing file-error end-of-file json-error) nil)))
+
+(defun lzy/org-agent--codex-rollout-uuid (filename)
+  "Extract the trailing UUID from a codex rollout filename, or nil."
+  (when (string-match
+         "rollout-.*-\\([0-9a-fA-F-]\\{36\\}\\)\\.jsonl\\'"
+         filename)
+    (match-string 1 filename)))
+
+(defun lzy/org-agent--capture-codex-session-id (plist)
+  "Find codex's auto-generated session UUID via mtime-diffing
+`lzy/org-agent-codex-sessions-dir' and write it to AGENT_SESSION_ID on
+the heading at PLIST's :marker. Retries up to 3 times over ~10s; if the
+capture fails, leaves a message recommending `lzy/org-agent-relink-codex'.
+
+Invoked by the launcher via the registry's `:post-launch' slot for codex."
+  (let* ((before (current-time))
+         (target-cwd (and (plist-get plist :cwd)
+                          (file-truename (plist-get plist :cwd))))
+         (marker (plist-get plist :marker))
+         (attempt 0))
+    (cl-labels
+        ((tick ()
+           (let* ((news (lzy/org-agent--codex-rollouts-newer-than before))
+                  (matched
+                   (cl-find-if
+                    (lambda (entry)
+                      (let ((rcwd (lzy/org-agent--codex-rollout-cwd (car entry))))
+                        (and rcwd
+                             (equal (file-truename (expand-file-name rcwd))
+                                    target-cwd))))
+                    news))
+                  (uuid (and matched
+                             (lzy/org-agent--codex-rollout-uuid (car matched)))))
+             (cond
+              (uuid
+               (org-with-point-at marker
+                 (org-entry-put (point) "AGENT_SESSION_ID" uuid)
+                 (when (buffer-file-name)
+                   (let ((save-silently t))
+                     (save-buffer))))
+               (message "Codex session captured: %s" uuid))
+              ((>= (cl-incf attempt) 3)
+               (message "Codex session UUID not captured automatically. Run M-x lzy/org-agent-relink-codex."))
+              (t
+               (run-at-time 3 nil #'tick))))))
+      (run-at-time 3 nil #'tick))))
+
 (provide 'lzy-org-agent)
 
 ;;; lzy-org-agent.el ends here
