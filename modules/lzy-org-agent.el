@@ -724,32 +724,61 @@ a freshly-launched codex agent before giving up."
   :type 'number
   :group 'lzy/org-agent)
 
-(defun lzy/org-agent--codex-rollouts-newer-than (cutoff)
+(defun lzy/org-agent--codex-rollouts-newer-than (cutoff &optional all)
   "Return list of `(path . mtime)' pairs for rollout files newer than CUTOFF.
-Sorted newest first. Walks only today's and yesterday's date subdirs
-under `lzy/org-agent-codex-sessions-dir' (handles the midnight-boundary
+Sorted newest first.
+
+By default, walks only today's and yesterday's date subdirs under
+`lzy/org-agent-codex-sessions-dir' (handles the midnight-boundary
 edge case) so the cost stays O(rollouts-per-day) regardless of total
-codex history."
+codex history. When ALL is non-nil, walks the entire sessions
+directory tree — used by `lzy/org-agent-relink-codex' for picking
+historical sessions."
   (let* ((roots
-          (delq nil
-                (mapcar
-                 (lambda (date)
-                   (let ((p (expand-file-name
-                             (format-time-string "%Y/%m/%d" date)
-                             lzy/org-agent-codex-sessions-dir)))
-                     (and (file-directory-p p) p)))
-                 (list cutoff
-                       (time-subtract cutoff (days-to-time 1))))))
+          (if all
+              (list lzy/org-agent-codex-sessions-dir)
+            (delq nil
+                  (mapcar
+                   (lambda (date)
+                     (let ((p (expand-file-name
+                               (format-time-string "%Y/%m/%d" date)
+                               lzy/org-agent-codex-sessions-dir)))
+                       (and (file-directory-p p) p)))
+                   (list cutoff
+                         (time-subtract cutoff (days-to-time 1)))))))
          results)
     (dolist (root roots)
-      (dolist (path (directory-files-recursively
-                     root
-                     "rollout-.*\\.jsonl\\'"))
-        (let ((mtime (file-attribute-modification-time
-                      (file-attributes path))))
-          (when (time-less-p cutoff mtime)
-            (push (cons path mtime) results)))))
+      (when (file-directory-p root)
+        (dolist (path (directory-files-recursively
+                       root
+                       "rollout-.*\\.jsonl\\'"))
+          (let ((mtime (file-attribute-modification-time
+                        (file-attributes path))))
+            (when (time-less-p cutoff mtime)
+              (push (cons path mtime) results))))))
     (sort results (lambda (a b) (time-less-p (cdr b) (cdr a))))))
+
+(defun lzy/org-agent--codex-candidates-for-cwd (target-cwd &optional since)
+  "Return rollout candidates whose recorded cwd matches TARGET-CWD.
+Each element is `(PATH . UUID)', sorted newest-first by mtime.
+
+When SINCE is non-nil, only rollouts newer than SINCE are considered.
+When SINCE is nil, no time floor applies (the caller wants every
+historical candidate — e.g. `lzy/org-agent-relink-codex')."
+  (let* ((target (and target-cwd (file-truename (expand-file-name target-cwd))))
+         (rollouts (if since
+                       (lzy/org-agent--codex-rollouts-newer-than since)
+                     (lzy/org-agent--codex-rollouts-newer-than
+                      (encode-time 0 0 0 1 1 1970) t)))
+         results)
+    (dolist (entry rollouts)
+      (let ((rcwd (lzy/org-agent--codex-rollout-cwd (car entry))))
+        (when (and rcwd target
+                   (equal (file-truename (expand-file-name rcwd)) target))
+          (let ((uuid (lzy/org-agent--codex-rollout-uuid (car entry))))
+            (when uuid
+              (push (cons (car entry) uuid) results))))))
+    (nreverse results)))
 
 (defun lzy/org-agent--codex-rollout-cwd (path)
   "Peek line 1 of a codex rollout JSONL and return its `cwd' field, if any.
@@ -792,17 +821,9 @@ Invoked by the launcher via the registry's `:post-launch' slot for codex."
          (attempt 0))
     (cl-labels
         ((tick ()
-           (let* ((news (lzy/org-agent--codex-rollouts-newer-than before))
-                  (matched
-                   (cl-find-if
-                    (lambda (entry)
-                      (let ((rcwd (lzy/org-agent--codex-rollout-cwd (car entry))))
-                        (and rcwd
-                             (equal (file-truename (expand-file-name rcwd))
-                                    target-cwd))))
-                    news))
-                  (uuid (and matched
-                             (lzy/org-agent--codex-rollout-uuid (car matched)))))
+           (let* ((candidates (lzy/org-agent--codex-candidates-for-cwd
+                               target-cwd before))
+                  (uuid (and candidates (cdar candidates))))
              (cond
               (uuid
                (cond
@@ -823,6 +844,51 @@ Invoked by the launcher via the registry's `:post-launch' slot for codex."
               (t
                (run-at-time lzy/org-agent-codex-capture-interval nil #'tick))))))
       (run-at-time lzy/org-agent-codex-capture-interval nil #'tick))))
+
+;;;###autoload
+(defun lzy/org-agent-relink-codex ()
+  "Pick a codex session UUID and write it to the :AGENT: heading at point.
+Use this when Task 15's auto-capture failed or attributed the wrong
+session (e.g. two same-cwd launches racing). Presents a completing-read
+of all rollout files under `lzy/org-agent-codex-sessions-dir' whose
+recorded cwd matches the heading's AGENT_CWD, newest first.
+
+Overwrites any existing AGENT_SESSION_ID."
+  (interactive)
+  (let* ((plist (lzy/org-agent--at-point))
+         (type (plist-get plist :type))
+         (cwd (plist-get plist :cwd))
+         (marker (plist-get plist :marker)))
+    (unless (eq type 'codex)
+      (user-error "lzy/org-agent-relink-codex is for codex items; this is %S" type))
+    (unless cwd
+      (user-error "Heading has no AGENT_CWD to filter codex sessions by"))
+    (let* ((candidates (lzy/org-agent--codex-candidates-for-cwd cwd nil)))
+      (unless candidates
+        (user-error "No codex rollouts found under %s matching cwd %s"
+                    lzy/org-agent-codex-sessions-dir cwd))
+      (let* ((labels (mapcar
+                      (lambda (c)
+                        (cons (format "%s    [%s]"
+                                      (file-name-nondirectory (car c))
+                                      (cdr c))
+                              c))
+                      candidates))
+             (choice (completing-read
+                      "Pick codex rollout: "
+                      (mapcar #'car labels) nil t))
+             (chosen (cdr (assoc choice labels)))
+             (uuid (cdr chosen)))
+        (unless uuid
+          (user-error "No UUID extracted from %s" (car chosen)))
+        (org-with-point-at marker
+          (unless (org-at-heading-p)
+            (user-error "Marker no longer points at a heading"))
+          (org-entry-put (point) "AGENT_SESSION_ID" uuid)
+          (when (buffer-file-name)
+            (let ((save-silently t))
+              (save-buffer))))
+        (message "Linked codex UUID: %s" uuid)))))
 
 (provide 'lzy-org-agent)
 
