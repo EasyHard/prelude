@@ -224,6 +224,21 @@ the \"Saving file...\" echo so launches don't pollute the minibuffer."
   (or (get-mru-window nil nil t t)   ; not-selected, no-other (skips sidebars)
       (get-mru-window nil nil t)))
 
+(defun lzy/org-agent--resync-vterm (win buf)
+  "Force vterm in BUF (showing in WIN) to resync its libvterm grid.
+After `switch-to-buffer' on an existing vterm, libvterm may render
+against the window dimensions it remembered from a prior display.
+Mirror the manual `switch away then back' workaround: briefly show a
+hidden scratch buffer in WIN, then re-show BUF. That re-fires
+`window-buffer-change-functions', which vterm has hooked to resize
+its grid to the current window."
+  (when (and (window-live-p win)
+             (buffer-live-p buf)
+             (with-current-buffer buf (derived-mode-p 'vterm-mode)))
+    (let ((scratch (get-buffer-create " *lzy-org-agent-resync*")))
+      (set-window-buffer win scratch)
+      (set-window-buffer win buf))))
+
 (defun lzy/org-agent--resolve-binary (plist)
   "Return the binary name to launch for PLIST.
 Falls back from AGENT_CMD to the registry's `:binary'."
@@ -286,8 +301,10 @@ If AGENT_CWD is unset, `default-directory' is used."
      (alive
       (if target-window
           (progn (select-window target-window)
-                 (switch-to-buffer existing))
-        (pop-to-buffer-same-window existing)))
+                 (switch-to-buffer existing)
+                 (lzy/org-agent--resync-vterm target-window existing))
+        (pop-to-buffer-same-window existing)
+        (lzy/org-agent--resync-vterm (selected-window) existing)))
      (t
       ;; Free up the buffer name without losing the prior session's
       ;; transcript: rename instead of kill. The :dead-HHMMSS suffix +
@@ -306,7 +323,8 @@ If AGENT_CWD is unset, `default-directory' is used."
       (let ((buf (lzy/org-agent--launch plist)))
         (when (and buf target-window)
           (select-window target-window)
-          (switch-to-buffer buf)))))))
+          (switch-to-buffer buf)
+          (lzy/org-agent--resync-vterm target-window buf)))))))
 
 ;;;###autoload
 (defun lzy/org-agent-kill ()
