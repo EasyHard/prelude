@@ -230,6 +230,8 @@ performs those checks before delegating here."
         (vterm buffer-name))
       (unless (plist-get plist :initialized)
         (lzy/org-agent--mark-initialized (plist-get plist :marker)))
+      (when-let ((post (plist-get entry :post-launch)))
+        (when (fboundp post) (funcall post plist)))
       (get-buffer buffer-name))))
 
 ;;;###autoload
@@ -711,13 +713,37 @@ is the on-disk JSON)."
   :type 'directory
   :group 'lzy/org-agent)
 
+(defcustom lzy/org-agent-codex-capture-attempts 5
+  "Number of times to poll `~/.codex/sessions/' for the rollout file of
+a freshly-launched codex agent before giving up."
+  :type 'integer
+  :group 'lzy/org-agent)
+
+(defcustom lzy/org-agent-codex-capture-interval 3
+  "Seconds between codex post-launch UUID capture attempts."
+  :type 'number
+  :group 'lzy/org-agent)
+
 (defun lzy/org-agent--codex-rollouts-newer-than (cutoff)
   "Return list of `(path . mtime)' pairs for rollout files newer than CUTOFF.
-Sorted newest first."
-  (let (results)
-    (when (file-directory-p lzy/org-agent-codex-sessions-dir)
+Sorted newest first. Walks only today's and yesterday's date subdirs
+under `lzy/org-agent-codex-sessions-dir' (handles the midnight-boundary
+edge case) so the cost stays O(rollouts-per-day) regardless of total
+codex history."
+  (let* ((roots
+          (delq nil
+                (mapcar
+                 (lambda (date)
+                   (let ((p (expand-file-name
+                             (format-time-string "%Y/%m/%d" date)
+                             lzy/org-agent-codex-sessions-dir)))
+                     (and (file-directory-p p) p)))
+                 (list cutoff
+                       (time-subtract cutoff (days-to-time 1))))))
+         results)
+    (dolist (root roots)
       (dolist (path (directory-files-recursively
-                     lzy/org-agent-codex-sessions-dir
+                     root
                      "rollout-.*\\.jsonl\\'"))
         (let ((mtime (file-attribute-modification-time
                       (file-attributes path))))
@@ -726,14 +752,18 @@ Sorted newest first."
     (sort results (lambda (a b) (time-less-p (cdr b) (cdr a))))))
 
 (defun lzy/org-agent--codex-rollout-cwd (path)
-  "Peek line 1 of a codex rollout JSONL and return its `cwd' field, if any."
+  "Peek line 1 of a codex rollout JSONL and return its `cwd' field, if any.
+Reads `payload.cwd' (the current codex schema) with fallback to a
+top-level `cwd' for forward-compatibility."
   (condition-case nil
       (with-temp-buffer
         ;; Read just the first line — rollouts can be MB-sized.
         (insert-file-contents path nil 0 16384)
         (goto-char (point-min))
-        (let ((json-object-type 'alist))
-          (alist-get 'cwd (json-read))))
+        (let* ((json-object-type 'alist)
+               (obj (json-read)))
+          (or (alist-get 'cwd (alist-get 'payload obj))
+              (alist-get 'cwd obj))))
     ((file-missing file-error end-of-file json-error) nil)))
 
 (defun lzy/org-agent--codex-rollout-uuid (filename)
@@ -750,6 +780,11 @@ the heading at PLIST's :marker. Retries up to 3 times over ~10s; if the
 capture fails, leaves a message recommending `lzy/org-agent-relink-codex'.
 
 Invoked by the launcher via the registry's `:post-launch' slot for codex."
+  ;; Known limitation: two codex launches in the same cwd in quick
+  ;; succession can pick the same newest rollout (whichever codex
+  ;; started second). lzy/org-agent-relink-codex (Task 16) is the
+  ;; user-facing recovery; a stricter per-launch claim set is a
+  ;; future enhancement.
   (let* ((before (current-time))
          (target-cwd (and (plist-get plist :cwd)
                           (file-truename (plist-get plist :cwd))))
@@ -770,17 +805,24 @@ Invoked by the launcher via the registry's `:post-launch' slot for codex."
                              (lzy/org-agent--codex-rollout-uuid (car matched)))))
              (cond
               (uuid
-               (org-with-point-at marker
-                 (org-entry-put (point) "AGENT_SESSION_ID" uuid)
-                 (when (buffer-file-name)
-                   (let ((save-silently t))
-                     (save-buffer))))
-               (message "Codex session captured: %s" uuid))
-              ((>= (cl-incf attempt) 3)
+               (cond
+                ((not (and (marker-buffer marker)
+                           (buffer-live-p (marker-buffer marker))))
+                 (message "Codex session %s captured but origin buffer is gone; run M-x lzy/org-agent-relink-codex" uuid))
+                (t
+                 (org-with-point-at marker
+                   (if (not (org-at-heading-p))
+                       (message "Codex session %s captured but origin heading is gone; run M-x lzy/org-agent-relink-codex" uuid)
+                     (org-entry-put (point) "AGENT_SESSION_ID" uuid)
+                     (when (buffer-file-name)
+                       (let ((save-silently t))
+                         (save-buffer)))
+                     (message "Codex session captured: %s" uuid))))))
+              ((>= (cl-incf attempt) lzy/org-agent-codex-capture-attempts)
                (message "Codex session UUID not captured automatically. Run M-x lzy/org-agent-relink-codex."))
               (t
-               (run-at-time 3 nil #'tick))))))
-      (run-at-time 3 nil #'tick))))
+               (run-at-time lzy/org-agent-codex-capture-interval nil #'tick))))))
+      (run-at-time lzy/org-agent-codex-capture-interval nil #'tick))))
 
 (provide 'lzy-org-agent)
 
