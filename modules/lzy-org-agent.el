@@ -527,26 +527,33 @@ the result, which crashes on a marker whose buffer was killed."
   "Active `file-notify' watch handle for `lzy/org-agent-state-dir'.")
 
 (defun lzy/org-agent--read-state-file (path)
-  "Return the parsed JSON object at PATH, or nil on any error."
-  (when (file-readable-p path)
-    (with-temp-buffer
-      (insert-file-contents path)
-      (let ((json-object-type 'alist))
-        (ignore-errors (json-read))))))
+  "Return the parsed JSON object at PATH, or nil on any I/O or parse error.
+The state file may be deleted mid-read by `lzy/org-agent-kill', or the
+hook may have just renamed a partial write into place — in either case
+the right move is to skip silently; the next event will retry."
+  (condition-case nil
+      (with-temp-buffer
+        (insert-file-contents path)
+        (let ((json-object-type 'alist))
+          (json-read)))
+    ((file-missing file-error end-of-file json-error) nil)))
 
 (defun lzy/org-agent--apply-state (session-id state)
   "Flip the org TODO keyword on the heading matching SESSION-ID to STATE.
 STATE must be one of \"AGNT\", \"INPT\", \"DONE\". No-op if no heading
-matches (orphaned state file) or STATE is unrecognized."
+matches (orphaned state file), STATE is unrecognized, or the heading is
+already in STATE (debounces repeated events for the same state without
+losing eventual-consistency on transitions)."
   (let ((marker (lzy/org-agent--marker-for-session session-id)))
     (when (and marker (member state '("AGNT" "INPT" "DONE")))
       (org-with-point-at marker
-        (let ((org-after-todo-state-change-hook nil)
-              (org-log-done nil))
-          (org-todo state))
-        (when (buffer-file-name)
-          (let ((save-silently t))
-            (save-buffer)))))))
+        (unless (equal (org-get-todo-state) state)
+          (let ((org-after-todo-state-change-hook nil)
+                (org-log-done nil))
+            (org-todo state))
+          (when (buffer-file-name)
+            (let ((save-silently t))
+              (save-buffer))))))))
 
 (defun lzy/org-agent--state-changed (event)
   "`file-notify' callback for the state directory.
