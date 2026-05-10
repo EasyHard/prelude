@@ -493,7 +493,12 @@ keyword (or nil) and TAGS is the inherited tag list."
     (if (or matches-self matches-descendant) nil subtree-end)))
 
 (setq org-agenda-custom-commands
-      '(("i" "TODOs split into Refile, Todos, Hold sections"
+      '(("A" "Coding agents"
+         ((tags "AGENT/-DONE"
+                ((org-agenda-overriding-header "Coding agent sessions")
+                 (org-agenda-prefix-format
+                  '((tags . " %i %-30:c %-7s ")))))))
+        ("i" "TODOs split into Refile, Todos, Hold sections"
          ((tags "LEVEL>0"
                 ((org-agenda-skip-function
                   (lambda ()
