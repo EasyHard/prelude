@@ -642,6 +642,81 @@ the agenda first."
 
 (lzy/org-todo-sidebar-mode 1)
 
+;; Capture relative to the agenda item at point.
+;;   M-RET -> sibling of current item (appended under the same parent)
+;;   S-RET -> last child of current item (one level deeper, appended)
+(defvar lzy/--agenda-capture-anchor nil
+  "Marker for the agenda item that the in-flight capture is relative to.")
+
+(defvar lzy/--agenda-capture-relation nil
+  "Relation of the in-flight capture: \\='sibling or \\='child.")
+
+(defun lzy/--agenda-capture-target ()
+  "Position point for `org-capture' relative to the saved agenda anchor."
+  (let ((marker lzy/--agenda-capture-anchor)
+        (relation lzy/--agenda-capture-relation))
+    (set-buffer (marker-buffer marker))
+    (widen)
+    (goto-char marker)
+    (org-back-to-heading t)
+    (when (eq relation 'sibling)
+      ;; Move to the parent heading so org-capture's `entry' insertion
+      ;; produces a sibling of the original (a last child of the parent).
+      ;; If we're already at top level, fall through to point-max so the
+      ;; new entry is appended at top level.
+      (unless (org-up-heading-safe)
+        (goto-char (point-max))))))
+
+(defvar lzy/agenda-capture-templates
+  '(("t" "TODO" entry
+     (function lzy/--agenda-capture-target)
+     "* TODO %?"
+     :empty-lines 0)
+    ("n" "Note" entry
+     (function lzy/--agenda-capture-target)
+     "* %?"
+     :empty-lines 0))
+  "Capture templates used by the agenda-relative capture commands.
+Each template should target `lzy/--agenda-capture-target' so the
+new entry is anchored to the agenda item at point. Add or replace
+templates here -- the regular `org-capture-templates' is unaffected.")
+
+(defun lzy/--agenda-capture (relation)
+  "Run `org-capture' against `lzy/agenda-capture-templates'.
+RELATION is \\='sibling or \\='child."
+  (let ((marker (or (org-get-at-bol 'org-marker)
+                    (org-get-at-bol 'org-hd-marker))))
+    (unless marker (user-error "No agenda item at point"))
+    (setq lzy/--agenda-capture-anchor marker
+          lzy/--agenda-capture-relation relation)
+    (let ((org-capture-templates lzy/agenda-capture-templates))
+      (org-capture))))
+
+(defun lzy/org-agenda-capture-sibling ()
+  "Capture as a sibling of the agenda item at point (full template picker)."
+  (interactive)
+  (lzy/--agenda-capture 'sibling))
+
+(defun lzy/org-agenda-capture-child ()
+  "Capture as the last child of the agenda item at point (full template picker)."
+  (interactive)
+  (lzy/--agenda-capture 'child))
+
+;; Use a minor-mode keymap (not `org-agenda-mode-map') so these bindings
+;; take precedence over `prelude-mode-map'. Minor-mode maps from later-loaded
+;; minor modes sit at the head of `minor-mode-map-alist' and beat earlier ones.
+(defvar lzy/org-agenda-extras-map (make-sparse-keymap)
+  "Keymap for `lzy/org-agenda-extras-mode'.")
+
+(define-key lzy/org-agenda-extras-map (kbd "M-<return>") #'lzy/org-agenda-capture-sibling)
+(define-key lzy/org-agenda-extras-map (kbd "S-<return>") #'lzy/org-agenda-capture-child)
+
+(define-minor-mode lzy/org-agenda-extras-mode
+  "Extra keybindings for org-agenda buffers."
+  :keymap lzy/org-agenda-extras-map)
+
+(add-hook 'org-agenda-mode-hook #'lzy/org-agenda-extras-mode)
+
 ;; Custom agenda command definitions
 ;; (setq org-agenda-custom-commands
 ;;       `(("a" "Action view"
