@@ -922,10 +922,14 @@ ignores orphans, but they accumulate over time."
         (deleted 0))
     (when (file-directory-p lzy/org-agent-state-dir)
       (dolist (path (directory-files lzy/org-agent-state-dir t "\\.json\\'"))
-        (let ((session-id (file-name-base path)))
-          (unless (member session-id known)
-            (delete-file path)
-            (cl-incf deleted)))))
+        ;; file-regular-p guards against a stray subdirectory named
+        ;; `*.json/' matching the regex — `delete-file' on a directory
+        ;; signals an error and would abort the loop mid-walk.
+        (when (file-regular-p path)
+          (let ((session-id (file-name-base path)))
+            (unless (member session-id known)
+              (delete-file path)
+              (cl-incf deleted))))))
     (message "lzy/org-agent-gc: removed %d orphaned state file(s)" deleted)
     deleted))
 
