@@ -2483,5 +2483,7 @@ Late deadlines first, then scheduled, then non-late deadlines"
 
 
 
+(require 'lzy-org-agent)
+
 (provide 'lzy-org)
 ;;; prelude-org.el ends here
