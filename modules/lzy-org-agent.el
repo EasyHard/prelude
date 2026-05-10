@@ -177,6 +177,13 @@ on the heading."
         (setq args (append args (split-string-and-unquote extra))))
       args)))
 
+(defun lzy/org-agent--mark-initialized (marker)
+  "Set AGENT_INITIALIZED=t on the heading at MARKER and save its buffer."
+  (org-with-point-at marker
+    (org-entry-put (point) "AGENT_INITIALIZED" "t")
+    (when (buffer-file-name)
+      (save-buffer))))
+
 (defun lzy/org-agent--launch (plist)
   "Launch an agent CLI in a fresh `vterm' buffer based on PLIST.
 PLIST is the resolved item plist from `lzy/org-agent--at-point'.
@@ -200,6 +207,8 @@ performs those checks before delegating here."
       (let ((default-directory (file-name-as-directory cwd))
             (vterm-shell full-cmd))
         (vterm buffer-name))
+      (unless (plist-get plist :initialized)
+        (lzy/org-agent--mark-initialized (plist-get plist :marker)))
       (get-buffer buffer-name))))
 
 (provide 'lzy-org-agent)
