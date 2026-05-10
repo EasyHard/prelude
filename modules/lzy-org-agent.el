@@ -240,14 +240,10 @@ vterms a user might want with line numbers are untouched."
 
 (add-hook 'vterm-mode-hook #'lzy/org-agent--disable-line-numbers)
 
-(defcustom lzy/org-agent-resync-delays '(0.1 0.8 2.0)
-  "Seconds at which to attempt `--resync-vterm--once' after open.
-Three attempts cover the spectrum: ~100ms catches the alive-buffer
-case (just needs redisplay to settle); ~800ms covers a freshly
-relaunched agent whose Ink TUI is mid-paint; ~2s is the safety
-net for slow startups.  Each attempt is idempotent."
-  :type '(repeat number)
-  :group 'lzy/org-agent)
+(defvar-local lzy/org-agent--pending-resync nil
+  "Cons (WINDOW . t) when a one-shot resync is armed in this buffer.
+Cleared by whichever trigger (`after-change-functions' or idle timer)
+fires first; the other becomes a no-op.")
 
 (defun lzy/org-agent--resync-vterm--once (win buf)
   "Single resync pass — see `lzy/org-agent--resync-vterm' for design.
@@ -301,17 +297,43 @@ empirically):
           (ignore-errors
             (vterm-send-key key nil nil t)))))))
 
+(defun lzy/org-agent--maybe-fire-resync (&rest _)
+  "If a resync is armed in the current buffer, run it and disarm.
+Used as both an `after-change-functions' hook and an idle-timer
+callback (which uses no args; the `&rest _' tolerates both)."
+  (when lzy/org-agent--pending-resync
+    (let ((win (car lzy/org-agent--pending-resync)))
+      (setq-local lzy/org-agent--pending-resync nil)
+      (remove-hook 'after-change-functions
+                   #'lzy/org-agent--maybe-fire-resync t)
+      (when (window-live-p win)
+        (lzy/org-agent--resync-vterm--once win (current-buffer))))))
+
 (defun lzy/org-agent--resync-vterm (win buf)
-  "Schedule `--resync-vterm--once' at each delay in
-`lzy/org-agent-resync-delays'.  Running synchronously inside
-`lzy/org-agent-open' fires before vterm is responsive — the agent
-CLI needs time to paint its initial UI after spawn, and even the
-alive-buffer path needs redisplay to settle.  Multiple deferred
-attempts cover both fast and slow paths without making either
-hang on the slow case."
-  (dolist (delay lzy/org-agent-resync-delays)
-    (run-with-timer delay nil
-                    #'lzy/org-agent--resync-vterm--once win buf)))
+  "Arm a one-shot resync that fires when vterm becomes responsive.
+
+Two event-driven triggers, whichever wins first; the other becomes
+a no-op via the buffer-local `lzy/org-agent--pending-resync' flag:
+
+- `after-change-functions' (buffer-local).  Fires on the agent's
+  first output to BUF — the natural \"agent is up\" signal for the
+  freshly-relaunched case where there's a startup drag before vterm
+  is responsive.
+- `run-with-idle-timer 0' — fires once Emacs goes idle (i.e., the
+  current command has returned and redisplay has settled).  Handles
+  the alive-buffer case where the agent is already running and may
+  produce no new output for us to trigger on."
+  (with-current-buffer buf
+    (setq-local lzy/org-agent--pending-resync (cons win t))
+    (add-hook 'after-change-functions
+              #'lzy/org-agent--maybe-fire-resync nil t))
+  (run-with-idle-timer
+   0 nil
+   (lambda (b)
+     (when (buffer-live-p b)
+       (with-current-buffer b
+         (lzy/org-agent--maybe-fire-resync))))
+   buf))
 
 (defun lzy/org-agent--resolve-binary (plist)
   "Return the binary name to launch for PLIST.
