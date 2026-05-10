@@ -31,6 +31,31 @@ this value after `lzy-org-agent' has loaded has no effect until restart."
 
 (lzy/org-agent--ensure-state-dir)
 
+(defvar lzy/org-agent-types
+  `((claude
+     :binary "claude"
+     :pre-fill-id t
+     :launch-fresh ("--session-id" :id)
+     :launch-resume ("--resume" :id)
+     :post-launch nil
+     :ensure-hooks lzy/org-agent--ensure-claude-hooks
+     :status-watcher t)
+    (codex
+     :binary "codex"
+     :pre-fill-id nil
+     :launch-fresh ()
+     :launch-resume ("resume" :id)
+     :post-launch lzy/org-agent--capture-codex-session-id
+     :ensure-hooks nil
+     :status-watcher nil))
+  "Registry of supported coding-agent types.
+Each entry maps an agent symbol to a plist describing how to launch
+and resume sessions. The `:ensure-hooks' and `:post-launch' values may
+name functions that are defined in later tasks; they are forward
+references resolved by `funcall' at runtime, not at load time.
+
+See docs/plans/2026-05-10-org-agent-items-design.md for the full design.")
+
 (defconst lzy/org-agent--inherited-properties
   '("AGENT_TYPE" "AGENT_CWD" "AGENT_CMD" "AGENT_ARGS" "AGENT_HOST")
   "Agent properties that inherit from parent headings.
