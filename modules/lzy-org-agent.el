@@ -75,7 +75,8 @@ this value after `lzy-org-agent' has loaded has no effect until restart."
      :launch-resume ("--resume" :id)
      :post-launch nil
      :ensure-hooks lzy/org-agent--ensure-claude-hooks
-     :status-watcher t)
+     :status-watcher t
+     :redraw-key "l")
     (codex
      :binary "codex"
      :pre-fill-id nil
@@ -83,7 +84,8 @@ this value after `lzy-org-agent' has loaded has no effect until restart."
      :launch-resume ("resume" :id)
      :post-launch lzy/org-agent--capture-codex-session-id
      :ensure-hooks nil
-     :status-watcher nil))
+     :status-watcher nil
+     :redraw-key "l"))
   "Registry of supported coding-agent types.
 Each entry maps an agent symbol to a plist describing how to launch
 and resume sessions. The `:ensure-hooks' and `:post-launch' values may
@@ -251,11 +253,16 @@ Three layers, all needed:
    puts `window--adjust-process-windows' there, which calls vterm's
    `adjust-window-size-function' property to resync the libvterm grid
    to the actual window dimensions.
-3. Send `C-l' to the agent CLI.  vterm's grid is now right-sized, but
-   the existing text in the buffer was wrapped/mangled by the agent
-   for whatever width it had when it last drew (e.g. before we'd
-   resized).  Only the agent itself can re-render its TUI; Claude
-   Code and Codex (Ink-based) both treat `C-l' as redraw."
+3. Send the agent type's `:redraw-key' (looked up from the registry).
+   vterm's grid is now right-sized, but the existing text in the
+   buffer was wrapped/mangled by the agent for whatever width it
+   had when it last drew (e.g. before we'd resized).  Only the
+   agent itself can re-render its TUI.  Claude Code and Codex are
+   both Ink-based and treat C-l (form feed, ASCII 12) as a redraw
+   command, so they ship with `:redraw-key \"l\"' (sent as Ctrl-l
+   via `vterm-send-key').  A future agent that uses a different
+   redraw convention can override `:redraw-key' in its registry
+   entry; set it to nil to disable this step entirely."
   (when (and (window-live-p win) (buffer-live-p buf)
              (eq (window-buffer win) buf)
              (with-current-buffer buf (derived-mode-p 'vterm-mode)))
@@ -265,9 +272,25 @@ Three layers, all needed:
       (when (bound-and-true-p linum-mode)
         (linum-mode -1)))
     (run-window-configuration-change-hook (window-frame win))
-    (with-current-buffer buf
-      (ignore-errors
-        (vterm-send-key "l" nil nil t)))))
+    (let* ((type-str (with-current-buffer buf
+                       (org-entry-get nil "AGENT_TYPE")))
+           (type (and type-str (intern type-str)))
+           (entry (and type (cdr (assq type lzy/org-agent-types))))
+           (key (plist-get entry :redraw-key)))
+      ;; If we can't resolve the type from the buffer (the heading is
+      ;; in some unrelated org file we don't have open right now),
+      ;; fall back to parsing the buffer name `*agent:<type>:<id>*'.
+      (unless entry
+        (let* ((name (buffer-name buf))
+               (m (and (string-match "\\*agent:\\([^:]+\\):" name)
+                       (match-string 1 name))))
+          (when m
+            (setq entry (cdr (assq (intern m) lzy/org-agent-types))
+                  key (plist-get entry :redraw-key)))))
+      (when key
+        (with-current-buffer buf
+          (ignore-errors
+            (vterm-send-key key nil nil t)))))))
 
 (defun lzy/org-agent--resolve-binary (plist)
   "Return the binary name to launch for PLIST.
