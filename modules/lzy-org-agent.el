@@ -278,6 +278,50 @@ If AGENT_CWD is unset, `default-directory' is used."
           (select-window target-window)
           (switch-to-buffer buf)))))))
 
+;;;###autoload
+(defun lzy/org-agent-kill ()
+  "Kill the agent buffer for the :AGENT: item at point.
+Sends `/exit' + RET to the vterm (graceful shutdown for Claude/Codex),
+then force-kills the buffer after a 2s grace period if still alive.
+Also deletes the session's state file under
+`lzy/org-agent-state-dir' so the watcher doesn't reapply a stale state.
+
+Leaves the org keyword unchanged — user marks DONE manually when the
+work is finished. Leaves AGENT_INITIALIZED unchanged so the next
+`lzy/org-agent-open' resumes via `--resume <id>'.
+
+The watcher's filter ignores `deleted' events, so removing the state
+file does not retrigger `--apply-state'."
+  (interactive)
+  (let* ((plist (lzy/org-agent--at-point))
+         (buffer-name (plist-get plist :buffer-name))
+         (session-id (plist-get plist :session-id))
+         (buf (get-buffer buffer-name)))
+    (when (buffer-live-p buf)
+      (with-current-buffer buf
+        (when (and (derived-mode-p 'vterm-mode)
+                   (process-live-p (get-buffer-process buf)))
+          ;; Send /exit + RET. vterm-send-return is the documented way to
+          ;; submit; vterm-send-string alone leaves the line unsubmitted.
+          (vterm-send-string "/exit")
+          (vterm-send-return)))
+      ;; Give the agent ~2s to shut down cleanly, then force-kill.
+      (run-at-time
+       2 nil
+       (lambda ()
+         (when (buffer-live-p buf)
+           (let ((kill-buffer-query-functions nil))
+             (kill-buffer buf))))))
+    ;; State file deletion is independent of buffer state — even if the
+    ;; vterm crashed and the buffer is already gone, the state file may
+    ;; remain.
+    (when session-id
+      (let ((path (expand-file-name (concat session-id ".json")
+                                    lzy/org-agent-state-dir)))
+        (when (file-exists-p path)
+          (delete-file path))))
+    (message "Killed agent: %s" buffer-name)))
+
 ;; ---------------------------------------------------------------------------
 ;; Claude hooks installation (auto-status pipeline)
 ;;
