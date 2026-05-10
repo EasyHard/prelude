@@ -18,7 +18,9 @@
 
 (defcustom lzy/org-agent-state-dir
   (expand-file-name "var/org-agent/" user-emacs-directory)
-  "Directory where agent hook state files live."
+  "Directory holding per-session state files written by agent CLI hooks.
+The directory is created on load and watched via `file-notify'; changing
+this value after `lzy-org-agent' has loaded has no effect until restart."
   :type 'directory
   :group 'lzy/org-agent)
 
