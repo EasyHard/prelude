@@ -8,6 +8,34 @@
 ;; See docs/plans/2026-05-10-org-agent-items-design.md for the full design.
 ;;;;;;;;;;;;;;;;;
 
+;;;; Usage ;;;;
+;; Commands (interactive entry points):
+;;   `lzy/org-agent-open'         pop or relaunch the agent for the
+;;                                :AGENT: heading at point.
+;;   `lzy/org-agent-kill'         /exit + force-kill after 2s; deletes
+;;                                state file; leaves keyword alone.
+;;   `lzy/org-agent-relink-codex' pick a historical codex rollout by
+;;                                cwd and overwrite AGENT_SESSION_ID
+;;                                (recovery for capture failures).
+;;   `lzy/org-agent-gc'           prune orphan state files under
+;;                                `lzy/org-agent-state-dir'.
+;;
+;; Capture template (in `org-capture-templates'):
+;;   `c'   Coding agent — prompts for type (claude/codex) + cwd, then
+;;         inserts an AGNT-keyworded :AGENT: heading. claude gets a
+;;         pre-filled AGENT_SESSION_ID; codex captures it post-launch
+;;         from ~/.codex/sessions/.
+;;
+;; Agenda dispatch (in `org-agenda-custom-commands'):
+;;   `C-c a A'   list all coding-agent sessions (non-DONE).
+;;
+;; Auto-status (Claude only — codex CLI doesn't expose hooks yet):
+;;   On first claude launch, hooks land in ~/.claude/settings.json
+;;   pointing at ~/.claude/hooks/lzy-org-agent-hook.sh. Each event
+;;   writes <STATE_DIR>/<session-id>.json; this module's file-notify
+;;   watcher flips the org keyword AGNT <-> INPT accordingly.
+;;;;;;;;;;;;;;;;;
+
 ;;; Code:
 
 (require 'org)
