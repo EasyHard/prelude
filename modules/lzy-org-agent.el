@@ -334,6 +334,42 @@ file does not retrigger `--apply-state'."
              buffer-name)))
 
 ;; ---------------------------------------------------------------------------
+;; org-capture template builder
+;;
+;; A capture template that prompts for agent type (claude/codex) + cwd and
+;; inserts an :AGENT: heading with the right properties. For claude,
+;; pre-fills AGENT_SESSION_ID with a fresh UUID (so the first launch goes
+;; via `claude --session-id <uuid>'). For codex, leaves AGENT_SESSION_ID
+;; absent; Task 15's post-launch capture fills it in after codex has
+;; chosen its own id.
+
+(defun lzy/org-agent--capture-uuid ()
+  "Return a fresh UUID for use in capture templates (claude pre-fill)."
+  (require 'org-id)
+  (org-id-uuid))
+
+;;;###autoload
+(defun lzy/org-agent--capture-template-string ()
+  "Return the org-capture template body string with ${TYPE}/${UUID}/${CWD}
+slots filled in based on user prompts. Called as a function-form template
+in `org-capture-templates'."
+  (let* ((type (completing-read "Agent type: " '("claude" "codex") nil t "claude"))
+         (uuid (if (string= type "claude") (lzy/org-agent--capture-uuid) ""))
+         (cwd (read-directory-name "Working directory: " default-directory))
+         (cwd-clean (directory-file-name (expand-file-name cwd))))
+    (format "* AGNT %%? :AGENT:
+:PROPERTIES:
+:AGENT_TYPE: %s
+:AGENT_CWD: %s
+%s:END:
+"
+            type
+            cwd-clean
+            (if (string= uuid "")
+                ""
+              (format ":AGENT_SESSION_ID: %s\n" uuid)))))
+
+;; ---------------------------------------------------------------------------
 ;; Claude hooks installation (auto-status pipeline)
 ;;
 ;; Installs a small POSIX shell script at ~/.claude/hooks/lzy-org-agent-hook.sh

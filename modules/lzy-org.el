@@ -284,7 +284,11 @@
         ("p" "Phone call" entry (file ,(org-subfilepath "refile.org"))
          "* PHONE %? :PHONE:\n%U" :clock-in t :clock-resume t)
         ("h" "Habit" entry (file+headline ,(org-subfilepath "pp.org") "Habits")
-         "* NEXT %?\n%a\nSCHEDULED: %(format-time-string \"%<<%Y-%m-%d %a .+1d/3d>>\")\n:PROPERTIES:\n:STYLE: habit\n:REPEAT_TO_STATE: NEXT\n:END:\n")))
+         "* NEXT %?\n%a\nSCHEDULED: %(format-time-string \"%<<%Y-%m-%d %a .+1d/3d>>\")\n:PROPERTIES:\n:STYLE: habit\n:REPEAT_TO_STATE: NEXT\n:END:\n")
+        ("c" "Coding agent" entry
+         (file ,(org-subfilepath "refile.org"))
+         (function lzy/org-agent--capture-template-string)
+         :empty-lines 1)))
 
 (setq org-capture-templates-work
       `(("x" "Templates for work.org captures")
