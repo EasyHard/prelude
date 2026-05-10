@@ -226,18 +226,29 @@ the \"Saving file...\" echo so launches don't pollute the minibuffer."
 
 (defun lzy/org-agent--resync-vterm (win buf)
   "Force vterm in BUF (showing in WIN) to resync its libvterm grid.
+
 After `switch-to-buffer' on an existing vterm, libvterm may render
-against the window dimensions it remembered from a prior display.
-Mirror the manual `switch away then back' workaround: briefly show a
-hidden scratch buffer in WIN, then re-show BUF. That re-fires
-`window-buffer-change-functions', which vterm has hooked to resize
-its grid to the current window."
-  (when (and (window-live-p win)
-             (buffer-live-p buf)
-             (with-current-buffer buf (derived-mode-p 'vterm-mode)))
-    (let ((scratch (get-buffer-create " *lzy-org-agent-resync*")))
-      (set-window-buffer win scratch)
-      (set-window-buffer win buf))))
+against the window dimensions it cached from a prior display.  vterm
+exposes its size-adjuster via the process's `adjust-window-size-function'
+property (called from `window--adjust-process-windows' on configuration
+change), not via `window-buffer-change-functions' — so swapping the
+window buffer alone doesn't retrigger it.  Call the adjuster directly,
+deferred until redisplay has settled the current window dimensions."
+  (run-with-timer
+   0 nil
+   (lambda (w b)
+     (when (and (window-live-p w)
+                (buffer-live-p b)
+                (eq (window-buffer w) b)
+                (with-current-buffer b (derived-mode-p 'vterm-mode))
+                (fboundp 'vterm--window-adjust-process-window-size))
+       (let ((proc (get-buffer-process b)))
+         (when (process-live-p proc)
+           (with-current-buffer b
+             (ignore-errors
+               (vterm--window-adjust-process-window-size
+                proc (list w))))))))
+   win buf))
 
 (defun lzy/org-agent--resolve-binary (plist)
   "Return the binary name to launch for PLIST.
