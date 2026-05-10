@@ -239,21 +239,23 @@ vterms a user might want with line numbers are untouched."
 (add-hook 'vterm-mode-hook #'lzy/org-agent--disable-line-numbers)
 
 (defun lzy/org-agent--resync-vterm (win buf)
-  "Force vterm in BUF (showing in WIN) to recompute its libvterm grid
-against the current window dimensions.
+  "Fix vterm misalignment when re-displaying BUF in WIN.
 
-The user's manual workarounds — switching to another buffer and back,
-or even just opening `M-x' — all share one thing: they trigger
-`window-configuration-change-hook'.  Emacs core puts
-`window--adjust-process-windows' on that hook, which iterates live
-processes and calls each one's `adjust-window-size-function' property
-(vterm registers its adjuster there).  So the fix is to fire the
-hook directly; we don't need to actually change anything.
+Three layers, all needed:
 
-Also defensively disables `display-line-numbers-mode' in BUF: the
-line-number gutter steals columns from libvterm's grid, and the
-once-on-mode-init hook in `vterm-mode-hook' doesn't reach buffers
-that were already running before `lzy-org-agent' was reloaded."
+1. Disable `display-line-numbers-mode' in BUF.  The line-number gutter
+   steals columns from libvterm's grid; the `vterm-mode-hook' added
+   below only fires on fresh mode init, not for buffers that were
+   already alive before `lzy-org-agent' was loaded.
+2. Fire `window-configuration-change-hook' on WIN's frame.  Emacs core
+   puts `window--adjust-process-windows' there, which calls vterm's
+   `adjust-window-size-function' property to resync the libvterm grid
+   to the actual window dimensions.
+3. Send `C-l' to the agent CLI.  vterm's grid is now right-sized, but
+   the existing text in the buffer was wrapped/mangled by the agent
+   for whatever width it had when it last drew (e.g. before we'd
+   resized).  Only the agent itself can re-render its TUI; Claude
+   Code and Codex (Ink-based) both treat `C-l' as redraw."
   (when (and (window-live-p win) (buffer-live-p buf)
              (eq (window-buffer win) buf)
              (with-current-buffer buf (derived-mode-p 'vterm-mode)))
@@ -262,7 +264,10 @@ that were already running before `lzy-org-agent' was reloaded."
         (display-line-numbers-mode -1))
       (when (bound-and-true-p linum-mode)
         (linum-mode -1)))
-    (run-window-configuration-change-hook (window-frame win))))
+    (run-window-configuration-change-hook (window-frame win))
+    (with-current-buffer buf
+      (ignore-errors
+        (vterm-send-key "l" nil nil t)))))
 
 (defun lzy/org-agent--resolve-binary (plist)
   "Return the binary name to launch for PLIST.
