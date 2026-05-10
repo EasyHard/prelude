@@ -11,6 +11,7 @@
 ;;; Code:
 
 (require 'org)
+(require 'json)
 
 ;; vterm builds a C module on first load via CMake; a fresh checkout
 ;; needs `cmake', `libtool', and a working C compiler on PATH.
@@ -368,8 +369,6 @@ Returns the absolute path to the script."
       (set-file-modes path #o755))
     path))
 
-(require 'json)
-
 (defun lzy/org-agent--read-settings ()
   (let ((path (lzy/org-agent--claude-settings-path)))
     (if (file-readable-p path)
@@ -381,10 +380,19 @@ Returns the absolute path to the script."
       '())))
 
 (defun lzy/org-agent--write-settings (settings)
-  (let ((path (lzy/org-agent--claude-settings-path))
-        (json-encoding-pretty-print t))
+  "Write SETTINGS to `lzy/org-agent--claude-settings-path' as pretty JSON.
+Preserves the existing file mode; only enforces 0600 on a freshly
+created file (which would otherwise inherit the umask default)."
+  (let* ((path (lzy/org-agent--claude-settings-path))
+         (existed (file-exists-p path))
+         (prior-mode (and existed (file-modes path)))
+         (json-encoding-pretty-print t))
     (with-temp-file path (insert (json-encode settings)))
-    (set-file-modes path #o600)))
+    (cond
+     ((and existed prior-mode)
+      (set-file-modes path prior-mode))
+     ((not existed)
+      (set-file-modes path #o600)))))
 
 (defun lzy/org-agent--hook-already-installed-p (hook-groups)
   (cl-some
@@ -399,32 +407,45 @@ Returns the absolute path to the script."
 
 (defun lzy/org-agent--ensure-hook-event (settings event command)
   "Add COMMAND under hooks.EVENT in SETTINGS if our marker isn't present.
-Returns possibly-modified SETTINGS."
+Returns a cons (NEW-SETTINGS . DIRTY-P)."
   (let* ((hooks (or (alist-get 'hooks settings) '()))
          (groups (or (alist-get event hooks) '())))
-    (unless (lzy/org-agent--hook-already-installed-p groups)
+    (if (lzy/org-agent--hook-already-installed-p groups)
+        (cons settings nil)
+      ;; Use a fresh sibling group rather than appending into an existing
+      ;; matcher:"" group. Functionally equivalent at runtime; this shape
+      ;; lets uninstall remove our group cleanly without disturbing other
+      ;; tools' hooks that share the same matcher.
       (push `((matcher . "")
               (hooks . (((type . "command")
                          (command . ,command)
                          (timeout . 5)))))
             groups)
       (setf (alist-get event hooks) groups)
-      (setf (alist-get 'hooks settings) hooks))
-    settings))
+      (setf (alist-get 'hooks settings) hooks)
+      (cons settings t))))
 
 (defun lzy/org-agent--ensure-claude-hooks ()
   "Install hook script and wire all four events into ~/.claude/settings.json.
 Idempotent — safe to call repeatedly. Skips entirely if ~/.claude does not
-exist (Claude not installed)."
+exist (Claude not installed). At install time, warns once if neither `jq'
+nor `python3' is on PATH (the hook script needs one of them to parse
+Claude's stdin payload)."
   (let ((cfg-dir (lzy/org-agent--claude-config-dir)))
     (when (file-directory-p cfg-dir)
+      (unless (or (executable-find "jq") (executable-find "python3"))
+        (message "lzy-org-agent: neither jq nor python3 found on PATH; auto-status will be inactive until one is installed"))
       (let* ((script (lzy/org-agent--ensure-hook-script))
              (cmd (format "sh %s" (shell-quote-argument script)))
-             (settings (lzy/org-agent--read-settings)))
+             (settings (lzy/org-agent--read-settings))
+             (dirty nil))
         (dolist (event '(Stop PreToolUse UserPromptSubmit
                          Notification PermissionRequest))
-          (setq settings (lzy/org-agent--ensure-hook-event settings event cmd)))
-        (lzy/org-agent--write-settings settings)))))
+          (let ((res (lzy/org-agent--ensure-hook-event settings event cmd)))
+            (setq settings (car res))
+            (when (cdr res) (setq dirty t))))
+        (when dirty
+          (lzy/org-agent--write-settings settings))))))
 
 (provide 'lzy-org-agent)
 
