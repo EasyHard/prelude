@@ -908,6 +908,27 @@ is left alive (its scrollback may be useful); kill it manually with
               (save-buffer))))
         (message "Linked codex UUID: %s" uuid)))))
 
+;;;###autoload
+(defun lzy/org-agent-gc ()
+  "Delete state files in `lzy/org-agent-state-dir' whose UUID is not
+claimed by any :AGENT: heading in `org-agenda-files'. Reports the count.
+
+Useful when sessions have been pruned from your org files but their
+hook-written state files remain — the file-notify watcher silently
+ignores orphans, but they accumulate over time."
+  (interactive)
+  (lzy/org-agent--rebuild-marker-cache)
+  (let ((known (mapcar #'car lzy/org-agent--marker-cache))
+        (deleted 0))
+    (when (file-directory-p lzy/org-agent-state-dir)
+      (dolist (path (directory-files lzy/org-agent-state-dir t "\\.json\\'"))
+        (let ((session-id (file-name-base path)))
+          (unless (member session-id known)
+            (delete-file path)
+            (cl-incf deleted)))))
+    (message "lzy/org-agent-gc: removed %d orphaned state file(s)" deleted)
+    deleted))
+
 (provide 'lzy-org-agent)
 
 ;;; lzy-org-agent.el ends here
