@@ -851,9 +851,17 @@ Invoked by the launcher via the registry's `:post-launch' slot for codex."
 Use this when Task 15's auto-capture failed or attributed the wrong
 session (e.g. two same-cwd launches racing). Presents a completing-read
 of all rollout files under `lzy/org-agent-codex-sessions-dir' whose
-recorded cwd matches the heading's AGENT_CWD, newest first.
+recorded cwd matches the heading's AGENT_CWD, newest first; UUIDs
+already attributed to another :AGENT: heading are marked `[claimed]'
+so the user can disambiguate.
 
-Overwrites any existing AGENT_SESSION_ID."
+Sets AGENT_INITIALIZED=t after the write (the chosen rollout already
+exists on disk; next `lzy/org-agent-open' should use `codex resume',
+not a fresh launch). Overwrites any existing AGENT_SESSION_ID.
+
+If a previously-launched vterm buffer was keyed on the old UUID, it
+is left alive (its scrollback may be useful); kill it manually with
+`C-x k' if you don't need it."
   (interactive)
   (let* ((plist (lzy/org-agent--at-point))
          (type (plist-get plist :type))
@@ -867,11 +875,18 @@ Overwrites any existing AGENT_SESSION_ID."
       (unless candidates
         (user-error "No codex rollouts found under %s matching cwd %s"
                     lzy/org-agent-codex-sessions-dir cwd))
-      (let* ((labels (mapcar
+      ;; Rebuild the marker cache so the [claimed] annotation reflects
+      ;; reality even right after Emacs start.
+      (lzy/org-agent--rebuild-marker-cache)
+      (let* ((claimed (mapcar #'car lzy/org-agent--marker-cache))
+             (labels (mapcar
                       (lambda (c)
-                        (cons (format "%s    [%s]"
+                        (cons (format "%s    [%s]%s"
                                       (file-name-nondirectory (car c))
-                                      (cdr c))
+                                      (cdr c)
+                                      (if (member (cdr c) claimed)
+                                          "  [claimed]"
+                                        ""))
                               c))
                       candidates))
              (choice (completing-read
@@ -885,6 +900,9 @@ Overwrites any existing AGENT_SESSION_ID."
           (unless (org-at-heading-p)
             (user-error "Marker no longer points at a heading"))
           (org-entry-put (point) "AGENT_SESSION_ID" uuid)
+          ;; User asserts this rollout exists on disk; next open should
+          ;; resume it, not launch fresh.
+          (org-entry-put (point) "AGENT_INITIALIZED" "t")
           (when (buffer-file-name)
             (let ((save-silently t))
               (save-buffer))))
