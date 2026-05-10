@@ -467,16 +467,6 @@ AGENT_SESSION_ID. Replaces `lzy/org-agent--marker-cache'."
   (setq lzy/org-agent--marker-cache nil)
   (dolist (file (org-agenda-files))
     (when (file-readable-p file)
-      (let ((existing (find-buffer-visiting file)))
-        ;; If the buffer exists, is unmodified, and the file changed on
-        ;; disk, revert quietly so we see fresh content. If it is
-        ;; modified, leave it alone (user has unsaved work).
-        (when (and existing
-                   (not (buffer-modified-p existing))
-                   (with-current-buffer existing
-                     (not (verify-visited-file-modtime existing))))
-          (with-current-buffer existing
-            (revert-buffer t t t))))
       (with-current-buffer (find-file-noselect file)
         (org-with-wide-buffer
          (org-map-entries
@@ -486,17 +476,27 @@ AGENT_SESSION_ID. Replaces `lzy/org-agent--marker-cache'."
                 (push (cons id (point-marker)) lzy/org-agent--marker-cache))))
           nil 'file))))))
 
-(defun lzy/org-agent--marker-for-session (id)
-  "Return the marker for the heading whose AGENT_SESSION_ID equals ID, or nil.
+(defun lzy/org-agent--live-marker-p (m)
+  "Non-nil if M is a marker whose buffer is still alive."
+  (and (markerp m)
+       (let ((buf (marker-buffer m)))
+         (and buf (buffer-live-p buf)))))
 
-Uses the cache; on a cache miss, rebuilds and retries once before giving up
-(so a freshly-captured agent item is discoverable on the very first hook
-event)."
-  (unless lzy/org-agent--marker-cache
-    (lzy/org-agent--rebuild-marker-cache))
-  (or (cdr (assoc id lzy/org-agent--marker-cache))
-      (progn (lzy/org-agent--rebuild-marker-cache)
-             (cdr (assoc id lzy/org-agent--marker-cache)))))
+(defun lzy/org-agent--marker-for-session (id)
+  "Return a live marker for the heading whose AGENT_SESSION_ID equals ID,
+or nil.
+
+Uses the cache; on a cache miss OR a stale (dead-buffer) hit, rebuilds
+and retries once before giving up.  The dead-buffer check is load-bearing
+because the next caller (Task 12 watcher) does `org-with-point-at' on
+the result, which crashes on a marker whose buffer was killed."
+  (let* ((cached (when lzy/org-agent--marker-cache
+                   (cdr (assoc id lzy/org-agent--marker-cache)))))
+    (if (lzy/org-agent--live-marker-p cached)
+        cached
+      (lzy/org-agent--rebuild-marker-cache)
+      (let ((m (cdr (assoc id lzy/org-agent--marker-cache))))
+        (and (lzy/org-agent--live-marker-p m) m)))))
 
 (defun lzy/org-agent--invalidate-marker-cache ()
   "Drop the cached session-id -> marker map. Next lookup rebuilds it."
@@ -504,10 +504,13 @@ event)."
 
 ;; Invalidate after-save on org files. We attach to `org-mode-hook' so the
 ;; local `after-save-hook' addition only affects org buffers.
-(add-hook 'org-mode-hook
-          (lambda ()
-            (add-hook 'after-save-hook
-                      #'lzy/org-agent--invalidate-marker-cache nil t)))
+(defun lzy/org-agent--install-invalidate-on-save ()
+  "Add `lzy/org-agent--invalidate-marker-cache' to the buffer-local
+`after-save-hook'. Idempotent via `add-hook'."
+  (add-hook 'after-save-hook
+            #'lzy/org-agent--invalidate-marker-cache nil t))
+
+(add-hook 'org-mode-hook #'lzy/org-agent--install-invalidate-on-save)
 
 (provide 'lzy-org-agent)
 
