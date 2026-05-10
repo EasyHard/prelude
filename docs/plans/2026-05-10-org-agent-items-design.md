@@ -50,7 +50,10 @@ Add a third sequence to `org-todo-keywords`:
 ```
 
 `DONE` is shared with the existing `(... | DONE(d))` sequence — org permits
-that. Faces: `AGNT` blue (working), `INPT` magenta (waiting on user).
+that. Faces: `AGNT` blue (working), `INPT` deep pink (waiting on user).
+The existing `HOLD` keyword in `lzy-org.el` is already magenta, so INPT
+uses deep pink to stay visually distinct — INPT is the keyword that
+most needs to attract attention.
 
 ### Tag
 

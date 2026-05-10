@@ -206,7 +206,7 @@
               ("WAITING" :foreground "orange" :weight bold)
               ("HOLD" :foreground "magenta" :weight bold)
               ("AGNT" :foreground "DeepSkyBlue" :weight bold)
-              ("INPT" :foreground "magenta" :weight bold)
+              ("INPT" :foreground "deep pink" :weight bold)
               ("CANCELLED" :foreground "forest green" :weight bold)
               ("MEETING" :foreground "forest green" :weight bold)
               ("PHONE" :foreground "forest green" :weight bold))))
