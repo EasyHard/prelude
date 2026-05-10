@@ -527,6 +527,121 @@ keyword (or nil) and TAGS is the inherited tag list."
           (org-agenda-prefix-format '((todo . "    %i ")))
           (org-agenda-overriding-header "TODOs grouped by outline path")))))
 
+;; Persistent right-side panel that shows the `i' agenda view.
+;; The sidebar buffer itself uses standard org-agenda bindings (q, g, RET, ...).
+;; `lzy/org-todo-sidebar-mode' is a *global* minor mode meant to be active in
+;; every other buffer; its keymap is where you add hotkeys to control the
+;; sidebar from elsewhere (toggle, refresh, jump-to, etc.).
+(defvar lzy/org-todo-sidebar-buffer-name "*ORG Todo Sidebar*"
+  "Name of the buffer used by the ORG Todo sidebar.")
+
+(defvar lzy/org-todo-sidebar-width 60
+  "Width in columns of the ORG Todo sidebar window.")
+
+(defvar lzy/org-todo-sidebar-mode-map (make-sparse-keymap)
+  "Keymap for `lzy/org-todo-sidebar-mode'.
+Add more hotkeys here for controlling the ORG Todo sidebar.")
+
+;; Bind via `define-key' (mutating the existing map) so reloading the file
+;; actually updates bindings -- a `defvar' value form is only evaluated on
+;; first load.
+(define-key lzy/org-todo-sidebar-mode-map (kbd "<f7>")   #'lzy/org-todo-sidebar-focus)
+(define-key lzy/org-todo-sidebar-mode-map (kbd "S-<f7>") #'lzy/org-todo-sidebar-toggle)
+
+(define-minor-mode lzy/org-todo-sidebar-mode
+  "Global minor mode providing hotkeys to control the ORG Todo sidebar."
+  :global t
+  :lighter " OTS"
+  :keymap lzy/org-todo-sidebar-mode-map)
+
+(defun lzy/org-todo-sidebar--window ()
+  "Return the visible sidebar window, or nil."
+  (let ((buf (get-buffer lzy/org-todo-sidebar-buffer-name)))
+    (and buf (get-buffer-window buf))))
+
+(defun lzy/org-todo-sidebar-refresh ()
+  "Rebuild the sidebar agenda, preserving point and scroll position.
+No-op if the sidebar buffer doesn't exist."
+  (interactive)
+  (when-let ((buf (get-buffer lzy/org-todo-sidebar-buffer-name)))
+    (let* ((win (get-buffer-window buf))
+           (wp  (and win (window-point win)))
+           (ws  (and win (window-start win))))
+      (save-selected-window
+        (when win (select-window win))
+        (with-current-buffer buf
+          (org-agenda-redo-all)))
+      (when (window-live-p win)
+        (when wp (set-window-point win wp))
+        (when ws (set-window-start win ws))))))
+
+(defun lzy/org-todo-sidebar--refresh-on-save ()
+  "Refresh the sidebar after saving any org buffer."
+  (when (derived-mode-p 'org-mode)
+    (lzy/org-todo-sidebar-refresh)))
+
+(add-hook 'after-save-hook #'lzy/org-todo-sidebar--refresh-on-save)
+
+(defun lzy/org-todo-sidebar-show ()
+  "Open the `i' agenda view in a persistent left-side window.
+Does not steal focus. If the sidebar buffer already exists, just
+re-display it instead of regenerating the agenda -- this preserves
+point inside the agenda buffer across hide/show cycles."
+  (interactive)
+  (save-selected-window
+    (let ((display-buffer-alist
+           (cons `(,(regexp-quote lzy/org-todo-sidebar-buffer-name)
+                   (display-buffer-in-side-window)
+                   (side . left)
+                   (slot . 0)
+                   (window-width . ,lzy/org-todo-sidebar-width)
+                   (window-parameters . ((no-delete-other-windows . t)
+                                         (no-other-window . t))))
+                 display-buffer-alist)))
+      (if (get-buffer lzy/org-todo-sidebar-buffer-name)
+          (progn
+            (display-buffer lzy/org-todo-sidebar-buffer-name)
+            (lzy/org-todo-sidebar-refresh))
+        (let ((org-agenda-buffer-name lzy/org-todo-sidebar-buffer-name)
+              (org-agenda-window-setup 'current-window))
+          (org-agenda nil "i"))))
+    (when-let ((win (lzy/org-todo-sidebar--window)))
+      (set-window-scroll-bars win 0 nil 0 nil t))))
+
+(defun lzy/org-todo-sidebar-hide ()
+  "Close the ORG Todo sidebar window."
+  (interactive)
+  (when-let ((win (lzy/org-todo-sidebar--window)))
+    (delete-window win)))
+
+(defun lzy/org-todo-sidebar-focus ()
+  "Move into the ORG Todo sidebar, opening it if needed.
+If cursor is already in the sidebar, jump back to the previously
+used window while keeping the sidebar visible. Always refreshes
+the agenda first."
+  (interactive)
+  (lzy/org-todo-sidebar-refresh)
+  (let ((win (lzy/org-todo-sidebar--window)))
+    (cond
+     ((and win (eq win (selected-window)))
+      (let ((other (get-mru-window nil nil t)))
+        (when other (select-window other))))
+     (win
+      (select-window win))
+     (t
+      (lzy/org-todo-sidebar-show)
+      (when-let ((w (lzy/org-todo-sidebar--window)))
+        (select-window w))))))
+
+(defun lzy/org-todo-sidebar-toggle ()
+  "Show or hide the ORG Todo sidebar."
+  (interactive)
+  (if (lzy/org-todo-sidebar--window)
+      (lzy/org-todo-sidebar-hide)
+    (lzy/org-todo-sidebar-show)))
+
+(lzy/org-todo-sidebar-mode 1)
+
 ;; Custom agenda command definitions
 ;; (setq org-agenda-custom-commands
 ;;       `(("a" "Action view"
