@@ -447,6 +447,68 @@ Claude's stdin payload)."
         (when dirty
           (lzy/org-agent--write-settings settings))))))
 
+;; ---------------------------------------------------------------------------
+;; Session id -> heading marker lookup (cached)
+;;
+;; The file-notify watcher (next task) receives `<session-id>.json' filenames
+;; and needs to find the corresponding org item to flip its TODO keyword.
+;; Building this lookup on every notification is expensive (we'd walk every
+;; agenda file every time), so we cache it.
+;;
+;; The cache is invalidated whenever an org file is saved (an agent item
+;; could have been added, removed, or its session id changed).
+
+(defvar lzy/org-agent--marker-cache nil
+  "Alist of (session-id . marker) lazily built from `org-agenda-files'.")
+
+(defun lzy/org-agent--rebuild-marker-cache ()
+  "Walk `org-agenda-files', record every :AGENT: heading with an
+AGENT_SESSION_ID. Replaces `lzy/org-agent--marker-cache'."
+  (setq lzy/org-agent--marker-cache nil)
+  (dolist (file (org-agenda-files))
+    (when (file-readable-p file)
+      (let ((existing (find-buffer-visiting file)))
+        ;; If the buffer exists, is unmodified, and the file changed on
+        ;; disk, revert quietly so we see fresh content. If it is
+        ;; modified, leave it alone (user has unsaved work).
+        (when (and existing
+                   (not (buffer-modified-p existing))
+                   (with-current-buffer existing
+                     (not (verify-visited-file-modtime existing))))
+          (with-current-buffer existing
+            (revert-buffer t t t))))
+      (with-current-buffer (find-file-noselect file)
+        (org-with-wide-buffer
+         (org-map-entries
+          (lambda ()
+            (let ((id (org-entry-get (point) "AGENT_SESSION_ID")))
+              (when (and id (member "AGENT" (org-get-tags nil t)))
+                (push (cons id (point-marker)) lzy/org-agent--marker-cache))))
+          nil 'file))))))
+
+(defun lzy/org-agent--marker-for-session (id)
+  "Return the marker for the heading whose AGENT_SESSION_ID equals ID, or nil.
+
+Uses the cache; on a cache miss, rebuilds and retries once before giving up
+(so a freshly-captured agent item is discoverable on the very first hook
+event)."
+  (unless lzy/org-agent--marker-cache
+    (lzy/org-agent--rebuild-marker-cache))
+  (or (cdr (assoc id lzy/org-agent--marker-cache))
+      (progn (lzy/org-agent--rebuild-marker-cache)
+             (cdr (assoc id lzy/org-agent--marker-cache)))))
+
+(defun lzy/org-agent--invalidate-marker-cache ()
+  "Drop the cached session-id -> marker map. Next lookup rebuilds it."
+  (setq lzy/org-agent--marker-cache nil))
+
+;; Invalidate after-save on org files. We attach to `org-mode-hook' so the
+;; local `after-save-hook' addition only affects org buffers.
+(add-hook 'org-mode-hook
+          (lambda ()
+            (add-hook 'after-save-hook
+                      #'lzy/org-agent--invalidate-marker-cache nil t)))
+
 (provide 'lzy-org-agent)
 
 ;;; lzy-org-agent.el ends here
