@@ -243,52 +243,54 @@ vterms a user might want with line numbers are untouched."
 (defun lzy/org-agent--resync-vterm (win buf)
   "Fix vterm misalignment when re-displaying BUF in WIN.
 
-Three layers, all needed:
+Three steps, ALL required (each alone is insufficient — verified
+empirically on the repro):
 
 1. Disable `display-line-numbers-mode' in BUF.  The line-number gutter
-   steals columns from libvterm's grid; the `vterm-mode-hook' added
-   below only fires on fresh mode init, not for buffers that were
-   already alive before `lzy-org-agent' was loaded.
-2. Fire `window-configuration-change-hook' on WIN's frame.  Emacs core
-   puts `window--adjust-process-windows' there, which calls vterm's
-   `adjust-window-size-function' property to resync the libvterm grid
-   to the actual window dimensions.
-3. Send the agent type's `:redraw-key' (looked up from the registry).
-   vterm's grid is now right-sized, but the existing text in the
-   buffer was wrapped/mangled by the agent for whatever width it
-   had when it last drew (e.g. before we'd resized).  Only the
-   agent itself can re-render its TUI.  Claude Code and Codex are
-   both Ink-based and treat C-l (form feed, ASCII 12) as a redraw
-   command, so they ship with `:redraw-key \"l\"' (sent as Ctrl-l
-   via `vterm-send-key').  A future agent that uses a different
-   redraw convention can override `:redraw-key' in its registry
-   entry; set it to nil to disable this step entirely."
+   steals columns from libvterm's grid.  The `vterm-mode-hook'
+   installed below only fires on fresh mode init, so buffers that
+   were running before `lzy-org-agent' was loaded — or that
+   `global-display-line-numbers-mode' re-enabled — need an explicit
+   toggle here.
+2. Cycle the libvterm grid size: shrink by 1 row+col, then restore.
+   `vterm--set-size' is a no-op when called with the current size,
+   so to force libvterm to re-flow the grid AND deliver SIGWINCH
+   to the agent process, we pass a deliberately-different size
+   first.  Bound `inhibit-read-only' because `vterm--set-size'
+   mutates the buffer.
+3. Send the agent type's `:redraw-key' (looked up from the registry
+   via the buffer name `*agent:<type>:<id>*').  Even after libvterm
+   resizes and SIGWINCH arrives, the on-screen text is whatever the
+   agent rendered for its prior width — only the agent can re-paint
+   its TUI.  Claude Code and Codex (both Ink-based) treat C-l
+   (form feed) as a redraw command and ship with `:redraw-key
+   \"l\"'.  A future agent that uses a different convention can
+   override `:redraw-key', or set it to nil to skip this step."
   (when (and (window-live-p win) (buffer-live-p buf)
              (eq (window-buffer win) buf)
              (with-current-buffer buf (derived-mode-p 'vterm-mode)))
     (with-current-buffer buf
+      ;; Step 1
       (when (bound-and-true-p display-line-numbers-mode)
         (display-line-numbers-mode -1))
       (when (bound-and-true-p linum-mode)
-        (linum-mode -1)))
-    (run-window-configuration-change-hook (window-frame win))
-    (let* ((type-str (with-current-buffer buf
-                       (org-entry-get nil "AGENT_TYPE")))
-           (type (and type-str (intern type-str)))
-           (entry (and type (cdr (assq type lzy/org-agent-types))))
-           (key (plist-get entry :redraw-key)))
-      ;; If we can't resolve the type from the buffer (the heading is
-      ;; in some unrelated org file we don't have open right now),
-      ;; fall back to parsing the buffer name `*agent:<type>:<id>*'.
-      (unless entry
-        (let* ((name (buffer-name buf))
-               (m (and (string-match "\\*agent:\\([^:]+\\):" name)
-                       (match-string 1 name))))
-          (when m
-            (setq entry (cdr (assq (intern m) lzy/org-agent-types))
-                  key (plist-get entry :redraw-key)))))
-      (when key
-        (with-current-buffer buf
+        (linum-mode -1))
+      ;; Step 2
+      (let ((rows (window-body-height win))
+            (cols (window-body-width win)))
+        (when (and (boundp 'vterm--term) vterm--term
+                   (> rows 2) (> cols 2))
+          (let ((inhibit-read-only t))
+            (ignore-errors
+              (vterm--set-size vterm--term (1- rows) (1- cols))
+              (vterm--set-size vterm--term rows cols)))))
+      ;; Step 3
+      (let* ((name (buffer-name buf))
+             (type (and (string-match "\\*agent:\\([^:]+\\):" name)
+                        (intern (match-string 1 name))))
+             (entry (and type (cdr (assq type lzy/org-agent-types))))
+             (key (plist-get entry :redraw-key)))
+        (when key
           (ignore-errors
             (vterm-send-key key nil nil t)))))))
 
