@@ -190,6 +190,11 @@ the \"Saving file...\" echo so launches don't pollute the minibuffer."
       (let ((save-silently t))
         (save-buffer)))))
 
+(defun lzy/org-agent--mru-window ()
+  "Return an MRU non-sidebar window in the current frame, or nil."
+  (or (get-mru-window nil nil t t)   ; not-selected, no-other (skips sidebars)
+      (get-mru-window nil nil t)))
+
 (defun lzy/org-agent--launch (plist)
   "Launch an agent CLI in a fresh `vterm' buffer based on PLIST.
 PLIST is the resolved item plist from `lzy/org-agent--at-point'.
@@ -216,6 +221,51 @@ performs those checks before delegating here."
       (unless (plist-get plist :initialized)
         (lzy/org-agent--mark-initialized (plist-get plist :marker)))
       (get-buffer buffer-name))))
+
+;;;###autoload
+(defun lzy/org-agent-open ()
+  "Open or relaunch the agent for the :AGENT: item at point.
+- If the agent buffer exists and its process is alive, pop to it in an
+  MRU non-sidebar window.
+- If the buffer exists but the process is dead, kill the dead buffer and
+  fall through to relaunch.
+- Otherwise, launch a fresh session."
+  (interactive)
+  (let* ((plist (lzy/org-agent--at-point))
+         (buffer-name (plist-get plist :buffer-name))
+         (existing (get-buffer buffer-name))
+         (alive (and existing
+                     (with-current-buffer existing
+                       (and (derived-mode-p 'vterm-mode)
+                            (process-live-p (get-buffer-process existing))))))
+         (target-window (lzy/org-agent--mru-window)))
+    (cond
+     (alive
+      (if target-window
+          (progn (select-window target-window)
+                 (switch-to-buffer existing))
+        (pop-to-buffer-same-window existing)))
+     (t
+      (when existing
+        (let ((kill-buffer-query-functions nil))
+          (kill-buffer existing)))
+      (let ((cwd (plist-get plist :cwd))
+            (binary (or (plist-get plist :cmd)
+                        (plist-get (cdr (assq (plist-get plist :type)
+                                              lzy/org-agent-types))
+                                   :binary))))
+        ;; Preconditions per Task 7's design (buffer-name uniqueness was
+        ;; guaranteed by the kill above; binary on PATH and cwd existence
+        ;; are validated here so users get clear errors instead of vterm
+        ;; spawning a doomed shell).
+        (when (and cwd (not (file-directory-p cwd)))
+          (user-error "AGENT_CWD does not exist: %s" cwd))
+        (when (and binary (not (executable-find binary)))
+          (user-error "Agent binary not on PATH: %s" binary)))
+      (let ((buf (lzy/org-agent--launch plist)))
+        (when (and buf target-window)
+          (select-window target-window)
+          (switch-to-buffer buf)))))))
 
 (provide 'lzy-org-agent)
 
