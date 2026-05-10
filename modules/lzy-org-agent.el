@@ -239,16 +239,16 @@ vterms a user might want with line numbers are untouched."
 (add-hook 'vterm-mode-hook #'lzy/org-agent--disable-line-numbers)
 
 (defun lzy/org-agent--resync-vterm (win buf)
-  "Mirror the manual `C-x b OTHER RET; C-x b VTERM RET' workaround to
-fix vterm grid misalignment after `switch-to-buffer'.
+  "Force vterm in BUF (showing in WIN) to recompute its libvterm grid
+against the current window dimensions.
 
-Each side of the cycle gets its own command-loop redisplay, which
-fires `window-configuration-change-hook' and lets vterm's adjuster
-recompute the grid against the now-displayed window dimensions
-(including any display-line-numbers margin).  Doing both
-`set-window-buffer' calls in the same iteration short-circuits the
-hook entirely — that's why the previous timer-deferred direct call
-to the adjuster wasn't enough.
+The user's manual workarounds — switching to another buffer and back,
+or even just opening `M-x' — all share one thing: they trigger
+`window-configuration-change-hook'.  Emacs core puts
+`window--adjust-process-windows' on that hook, which iterates live
+processes and calls each one's `adjust-window-size-function' property
+(vterm registers its adjuster there).  So the fix is to fire the
+hook directly; we don't need to actually change anything.
 
 Also defensively disables `display-line-numbers-mode' in BUF: the
 line-number gutter steals columns from libvterm's grid, and the
@@ -262,17 +262,7 @@ that were already running before `lzy-org-agent' was reloaded."
         (display-line-numbers-mode -1))
       (when (bound-and-true-p linum-mode)
         (linum-mode -1)))
-    (let ((scratch (get-buffer-create " *lzy-org-agent-resync*")))
-      (set-window-buffer win scratch)
-      ;; Defer the switch-back so this command's redisplay cycle
-      ;; settles with the scratch buffer (firing the
-      ;; configuration-change-hook), then a fresh cycle restores
-      ;; the vterm (firing it again, with vterm in the window).
-      (run-with-timer 0 nil
-                      (lambda (w b)
-                        (when (and (window-live-p w) (buffer-live-p b))
-                          (set-window-buffer w b)))
-                      win buf))))
+    (run-window-configuration-change-hook (window-frame win))))
 
 (defun lzy/org-agent--resolve-binary (plist)
   "Return the binary name to launch for PLIST.
