@@ -195,6 +195,13 @@ the \"Saving file...\" echo so launches don't pollute the minibuffer."
   (or (get-mru-window nil nil t t)   ; not-selected, no-other (skips sidebars)
       (get-mru-window nil nil t)))
 
+(defun lzy/org-agent--resolve-binary (plist)
+  "Return the binary name to launch for PLIST.
+Falls back from AGENT_CMD to the registry's `:binary'."
+  (or (plist-get plist :cmd)
+      (plist-get (cdr (assq (plist-get plist :type) lzy/org-agent-types))
+                 :binary)))
+
 (defun lzy/org-agent--launch (plist)
   "Launch an agent CLI in a fresh `vterm' buffer based on PLIST.
 PLIST is the resolved item plist from `lzy/org-agent--at-point'.
@@ -210,7 +217,7 @@ performs those checks before delegating here."
          (entry (cdr (assq type lzy/org-agent-types))))
     (unless entry (user-error "Unknown AGENT_TYPE: %S" type))
     (let* ((cwd (or (plist-get plist :cwd) default-directory))
-           (binary (or (plist-get plist :cmd) (plist-get entry :binary)))
+           (binary (lzy/org-agent--resolve-binary plist))
            (cli-args (lzy/org-agent--build-cli-args entry plist))
            (full-cmd (mapconcat #'shell-quote-argument
                                 (cons binary cli-args) " "))
@@ -227,9 +234,12 @@ performs those checks before delegating here."
   "Open or relaunch the agent for the :AGENT: item at point.
 - If the agent buffer exists and its process is alive, pop to it in an
   MRU non-sidebar window.
-- If the buffer exists but the process is dead, kill the dead buffer and
+- If the buffer exists but the process is dead, rename it to
+  `*…:dead-HHMMSS*' (preserving its scrollback for inspection) and
   fall through to relaunch.
-- Otherwise, launch a fresh session."
+- Otherwise, launch a fresh session.
+
+If AGENT_CWD is unset, `default-directory' is used."
   (interactive)
   (let* ((plist (lzy/org-agent--at-point))
          (buffer-name (plist-get plist :buffer-name))
@@ -246,22 +256,20 @@ performs those checks before delegating here."
                  (switch-to-buffer existing))
         (pop-to-buffer-same-window existing)))
      (t
+      ;; Free up the buffer name without losing the prior session's
+      ;; transcript: rename instead of kill. The :dead-HHMMSS suffix +
+      ;; rename-buffer's UNIQUE flag avoids collisions on rapid relaunch.
       (when existing
-        (let ((kill-buffer-query-functions nil))
-          (kill-buffer existing)))
+        (with-current-buffer existing
+          (rename-buffer
+           (concat (buffer-name) ":dead-" (format-time-string "%H%M%S")) t)))
       (let ((cwd (plist-get plist :cwd))
-            (binary (or (plist-get plist :cmd)
-                        (plist-get (cdr (assq (plist-get plist :type)
-                                              lzy/org-agent-types))
-                                   :binary))))
-        ;; Preconditions per Task 7's design (buffer-name uniqueness was
-        ;; guaranteed by the kill above; binary on PATH and cwd existence
-        ;; are validated here so users get clear errors instead of vterm
-        ;; spawning a doomed shell).
+            (binary (lzy/org-agent--resolve-binary plist)))
         (when (and cwd (not (file-directory-p cwd)))
           (user-error "AGENT_CWD does not exist: %s" cwd))
         (when (and binary (not (executable-find binary)))
-          (user-error "Agent binary not on PATH: %s" binary)))
+          (user-error "Agent binary %S not on PATH (set AGENT_CMD on the heading or install the %s CLI)"
+                      binary (plist-get plist :type))))
       (let ((buf (lzy/org-agent--launch plist)))
         (when (and buf target-window)
           (select-window target-window)
