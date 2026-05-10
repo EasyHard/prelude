@@ -147,6 +147,51 @@ not-initialized."
           :buffer-name (lzy/org-agent--buffer-name type id-for-buffer)
           :marker (point-marker))))
 
+(defun lzy/org-agent--splice-id (template id)
+  "Replace the `:id' placeholder with ID (a string) inside TEMPLATE list."
+  (mapcar (lambda (part) (if (eq part :id) id part)) template))
+
+(defun lzy/org-agent--build-cli-args (entry plist)
+  "Build the CLI argument list for a launch.
+
+ENTRY is the registry plist for the agent type.
+PLIST is the resolved item plist from `lzy/org-agent--at-point'.
+
+Picks the resume template if AGENT_INITIALIZED is true and a session id
+is known, otherwise the fresh-launch template. Splices the session id
+into the chosen template, then appends any AGENT_ARGS the user supplied
+on the heading."
+  (let* ((id (plist-get plist :session-id))
+         (initialized (plist-get plist :initialized))
+         (template (if (and id initialized)
+                       (plist-get entry :launch-resume)
+                     (plist-get entry :launch-fresh)))
+         (args (lzy/org-agent--splice-id template id))
+         (extra (plist-get plist :args)))
+    (when extra
+      (setq args (append args (split-string-and-unquote extra))))
+    args))
+
+(defun lzy/org-agent--launch (plist)
+  "Launch an agent CLI in a fresh `vterm' buffer based on PLIST.
+PLIST is the resolved item plist from `lzy/org-agent--at-point'.
+Returns the new buffer."
+  (require 'vterm)
+  (let* ((type (plist-get plist :type))
+         (entry (cdr (assq type lzy/org-agent-types)))
+         (_ (unless entry (user-error "Unknown AGENT_TYPE: %S" type)))
+         (cwd (or (plist-get plist :cwd) default-directory))
+         (binary (or (plist-get plist :cmd) (plist-get entry :binary)))
+         (cli-args (lzy/org-agent--build-cli-args entry plist))
+         (full-cmd (mapconcat #'shell-quote-argument
+                              (cons binary cli-args) " "))
+         (buffer-name (plist-get plist :buffer-name)))
+    (let ((default-directory (file-name-as-directory cwd))
+          (vterm-shell full-cmd)
+          (vterm-buffer-name buffer-name))
+      (vterm buffer-name))
+    (get-buffer buffer-name)))
+
 (provide 'lzy-org-agent)
 
 ;;; lzy-org-agent.el ends here
