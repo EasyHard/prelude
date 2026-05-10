@@ -12,6 +12,10 @@
 
 (require 'org)
 
+(use-package vterm
+  :ensure t
+  :defer t)
+
 (defgroup lzy/org-agent nil
   "Coding-agent sessions in org-mode."
   :group 'org)
