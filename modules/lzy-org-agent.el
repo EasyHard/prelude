@@ -274,8 +274,11 @@ the actual window dimensions for its initial grid sizing."
       (with-current-buffer buf
         (unless (eq major-mode 'eat-mode)
           (eat-mode))
-        ;; eat-exec reads dimensions from the buffer's window; ensure
-        ;; the buffer is displayed before exec.
+        ;; eat-exec reads dimensions from the buffer's window.  The
+        ;; caller (`lzy/org-agent-open') is expected to have already
+        ;; placed BUF in its intended window; only fall back to
+        ;; `display-buffer' if for some reason that wasn't done, so
+        ;; we don't fight the user's `display-buffer-alist'.
         (unless (get-buffer-window buf t)
           (display-buffer buf))
         (let ((default-directory (file-name-as-directory cwd)))
@@ -310,34 +313,48 @@ If AGENT_CWD is unset, `default-directory' is used."
                             (let ((proc (get-buffer-process existing)))
                               (and proc (process-live-p proc)))))))
          (target-window (lzy/org-agent--mru-window)))
-    (cond
-     (alive
-      (if target-window
-          (progn (select-window target-window)
-                 (switch-to-buffer existing))
-        (pop-to-buffer-same-window existing)))
-     (t
-      ;; Free up the buffer name without losing the prior session's
-      ;; transcript: rename instead of kill. The :dead-HHMMSS suffix +
-      ;; rename-buffer's UNIQUE flag avoids collisions on rapid relaunch.
-      (when existing
-        (with-current-buffer existing
-          (rename-buffer
-           (concat (buffer-name) ":dead-" (format-time-string "%H%M%S")) t)))
-      (let ((cwd (plist-get plist :cwd))
-            (binary (lzy/org-agent--resolve-binary plist)))
-        (when (and cwd (not (file-directory-p cwd)))
-          (user-error "AGENT_CWD does not exist: %s" cwd))
-        (when (and binary (not (executable-find binary)))
-          (user-error "Agent binary %S not on PATH (set AGENT_CMD on the heading or install the %s CLI)"
-                      binary (plist-get plist :type))))
-      ;; Park on target-window so --launch's display-buffer + eat-exec
-      ;; both see the right window dimensions.
-      (when target-window (select-window target-window))
-      (let ((buf (lzy/org-agent--launch plist)))
-        (when (and buf target-window)
-          (select-window target-window)
-          (switch-to-buffer buf)))))))
+    ;; Pick the destination window: prefer the MRU non-sidebar window
+    ;; if it exists; otherwise fall back to the selected window when
+    ;; it's not dedicated (sidebar).  We force the buffer into this
+    ;; chosen window via `set-window-buffer' instead of relying on
+    ;; `display-buffer', which would consult `display-buffer-alist'
+    ;; and may pick a different window or split one.
+    (let ((dest (or target-window
+                    (and (not (window-dedicated-p (selected-window)))
+                         (selected-window)))))
+      (cond
+       (alive
+        (cond
+         (dest
+          (select-window dest)
+          (set-window-buffer dest existing))
+         (t
+          (pop-to-buffer-same-window existing))))
+       (t
+        ;; Free up the buffer name without losing the prior session's
+        ;; transcript: rename instead of kill. The :dead-HHMMSS suffix +
+        ;; rename-buffer's UNIQUE flag avoids collisions on rapid relaunch.
+        (when existing
+          (with-current-buffer existing
+            (rename-buffer
+             (concat (buffer-name) ":dead-" (format-time-string "%H%M%S")) t)))
+        (let ((cwd (plist-get plist :cwd))
+              (binary (lzy/org-agent--resolve-binary plist)))
+          (when (and cwd (not (file-directory-p cwd)))
+            (user-error "AGENT_CWD does not exist: %s" cwd))
+          (when (and binary (not (executable-find binary)))
+            (user-error "Agent binary %S not on PATH (set AGENT_CMD on the heading or install the %s CLI)"
+                        binary (plist-get plist :type))))
+        ;; Pre-display the (about-to-be-created) buffer in DEST so
+        ;; `--launch's display-buffer fallback doesn't fire and pick
+        ;; a different window via `display-buffer-alist'.
+        (let ((buf (get-buffer-create buffer-name)))
+          (when dest
+            (set-window-buffer dest buf)
+            (select-window dest)))
+        (lzy/org-agent--launch plist)
+        (when (window-live-p dest)
+          (select-window dest)))))))
 
 ;;;###autoload
 (defun lzy/org-agent-kill ()

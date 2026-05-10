@@ -557,8 +557,9 @@ Add more hotkeys here for controlling the ORG Todo sidebar.")
 ;; Bind via `define-key' (mutating the existing map) so reloading the file
 ;; actually updates bindings -- a `defvar' value form is only evaluated on
 ;; first load.
-(define-key lzy/org-todo-sidebar-mode-map (kbd "<f7>")   #'lzy/org-todo-sidebar-focus)
-(define-key lzy/org-todo-sidebar-mode-map (kbd "S-<f7>") #'lzy/org-todo-sidebar-toggle)
+(define-key lzy/org-todo-sidebar-mode-map (kbd "<f7>")    #'lzy/org-todo-sidebar-focus)
+(define-key lzy/org-todo-sidebar-mode-map (kbd "C-<tab>") #'lzy/org-todo-sidebar-focus)
+(define-key lzy/org-todo-sidebar-mode-map (kbd "S-<f7>")  #'lzy/org-todo-sidebar-toggle)
 
 (define-minor-mode lzy/org-todo-sidebar-mode
   "Global minor mode providing hotkeys to control the ORG Todo sidebar."
@@ -729,28 +730,58 @@ RELATION is \\='sibling or \\='child."
 (define-key lzy/org-agenda-extras-map (kbd "C-k") #'org-agenda-capture)
 
 
-(defun lzy/org-agenda-switch-to ()
-  "Like `org-agenda-switch-to', but reuse a non-sidebar window when called
-from inside the ORG Todo sidebar -- otherwise it would pop a new window
-because the sidebar window is dedicated."
-  (interactive)
-  (if (not (eq (selected-window) (lzy/org-todo-sidebar--window)))
-      (org-agenda-switch-to)
-    (let* ((marker (or (org-get-at-bol 'org-marker)
-                       (org-get-at-bol 'org-hd-marker))))
-      (unless marker (user-error "No agenda item at point"))
-      (let ((target (or (get-mru-window nil nil t t)
-                        (get-mru-window nil nil t))))
-        (unless target (user-error "No other window to switch to"))
-        (select-window target)
-        (switch-to-buffer (marker-buffer marker))
-        (widen)
-        (goto-char (marker-position marker))
-        (when (derived-mode-p 'org-mode)
-          (org-fold-show-entry)
-          (org-fold-show-context 'agenda))))))
+(defun lzy/org-agenda--switch-to-file (marker)
+  "Switch to the org buffer at MARKER and reveal the heading.
+Routes through an MRU non-sidebar window when the current window is
+the dedicated ORG Todo sidebar."
+  (cond
+   ((not (eq (selected-window) (lzy/org-todo-sidebar--window)))
+    (org-agenda-switch-to))
+   (t
+    (let ((target (or (get-mru-window nil nil t t)
+                      (get-mru-window nil nil t))))
+      (unless target (user-error "No other window to switch to"))
+      (select-window target)
+      (switch-to-buffer (marker-buffer marker))
+      (widen)
+      (goto-char (marker-position marker))
+      (when (derived-mode-p 'org-mode)
+        (org-fold-show-entry)
+        (org-fold-show-context 'agenda))))))
 
-(define-key lzy/org-agenda-extras-map (kbd "RET") #'lzy/org-agenda-switch-to)
+(defun lzy/org-agenda-switch-to (&optional file-only)
+  "RET in agenda.  If the heading at point is tagged :AGENT:, open the
+agent session via `lzy/org-agent-open' (unless FILE-ONLY is non-nil,
+in which case fall through to file-switching).  Otherwise switch to
+the heading's file.
+
+When called from the dedicated sidebar window, the destination is
+an MRU non-sidebar window."
+  (interactive)
+  (let* ((marker (or (org-get-at-bol 'org-marker)
+                     (org-get-at-bol 'org-hd-marker)))
+         (is-agent (and marker
+                        (org-with-point-at marker
+                          (member "AGENT" (org-get-tags nil t))))))
+    (unless marker (user-error "No agenda item at point"))
+    (cond
+     ((and is-agent (not file-only))
+      ;; `lzy/org-agent-open' picks its own destination via
+      ;; `lzy/org-agent--mru-window' (excludes the sidebar), so no
+      ;; manual window juggling here.
+      (org-with-point-at marker
+        (lzy/org-agent-open)))
+     (t
+      (lzy/org-agenda--switch-to-file marker)))))
+
+(defun lzy/org-agenda-switch-to-file ()
+  "Force file-switching behavior even on :AGENT: items.
+Bound to `C-<return>' in the agenda extras keymap."
+  (interactive)
+  (lzy/org-agenda-switch-to t))
+
+(define-key lzy/org-agenda-extras-map (kbd "RET")        #'lzy/org-agenda-switch-to)
+(define-key lzy/org-agenda-extras-map (kbd "<C-return>") #'lzy/org-agenda-switch-to-file)
 
 (define-minor-mode lzy/org-agenda-extras-mode
   "Extra keybindings for org-agenda buffers."
