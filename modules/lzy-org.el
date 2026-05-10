@@ -486,14 +486,27 @@ keyword (or nil) and TAGS is the inherited tag list."
     (if (or matches-self matches-descendant) nil subtree-end)))
 
 (setq org-agenda-custom-commands
-      '(("i" "TODOs split into Todos and Refile sections"
+      '(("i" "TODOs split into Refile, Todos, Hold sections"
          ((tags "LEVEL>0"
                 ((org-agenda-skip-function
                   (lambda ()
                     (lzy/keep-todo-or-ancestor
                      (lambda (kw tags)
                        (and (lzy/active-todo-p kw tags)
-                            (not (member "REFILE" tags)))))))
+                            (member "REFILE" tags)
+                            (not (equal kw "HOLD")))))))
+                 (org-tags-match-list-sublevels t)
+                 (org-agenda-prefix-format
+                  '((tags . "%(lzy/agenda-level-indent)%i ")))
+                 (org-agenda-overriding-header "Refile")))
+          (tags "LEVEL>0"
+                ((org-agenda-skip-function
+                  (lambda ()
+                    (lzy/keep-todo-or-ancestor
+                     (lambda (kw tags)
+                       (and (lzy/active-todo-p kw tags)
+                            (not (member "REFILE" tags))
+                            (not (equal kw "HOLD")))))))
                  (org-tags-match-list-sublevels t)
                  (org-agenda-prefix-format
                   '((tags . "%(lzy/agenda-level-indent)%i ")))
@@ -502,13 +515,12 @@ keyword (or nil) and TAGS is the inherited tag list."
                 ((org-agenda-skip-function
                   (lambda ()
                     (lzy/keep-todo-or-ancestor
-                     (lambda (kw tags)
-                       (and (lzy/active-todo-p kw tags)
-                            (member "REFILE" tags))))))
+                     (lambda (kw _tags)
+                       (equal kw "HOLD")))))
                  (org-tags-match-list-sublevels t)
                  (org-agenda-prefix-format
                   '((tags . "%(lzy/agenda-level-indent)%i ")))
-                 (org-agenda-overriding-header "Refile")))))
+                 (org-agenda-overriding-header "Hold")))))
         ("p" "TODOs grouped by full outline path (super-agenda)"
          alltodo ""
          ((org-super-agenda-groups '((:auto-outline-path t)))
