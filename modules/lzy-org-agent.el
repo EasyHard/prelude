@@ -224,6 +224,20 @@ the \"Saving file...\" echo so launches don't pollute the minibuffer."
   (or (get-mru-window nil nil t t)   ; not-selected, no-other (skips sidebars)
       (get-mru-window nil nil t)))
 
+(defun lzy/org-agent--disable-line-numbers ()
+  "Turn off display-line-numbers-mode and linum-mode in agent vterm buffers.
+Line numbers steal columns from libvterm's grid, causing rendering
+misalignment (text wraps, status bar overflows). We disable them only
+in buffers we own (matched by the `*agent:' name prefix) so other
+vterms a user might want with line numbers are untouched."
+  (when (string-prefix-p "*agent:" (buffer-name))
+    (when (bound-and-true-p display-line-numbers-mode)
+      (display-line-numbers-mode -1))
+    (when (bound-and-true-p linum-mode)
+      (linum-mode -1))))
+
+(add-hook 'vterm-mode-hook #'lzy/org-agent--disable-line-numbers)
+
 (defun lzy/org-agent--resync-vterm (win buf)
   "Force vterm in BUF (showing in WIN) to resync its libvterm grid.
 
