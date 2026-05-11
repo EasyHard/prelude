@@ -466,7 +466,7 @@ TODAY globally for the agenda redo pass so `lzy/sidebar-prefix' can read
 them."
   (setq lzy/sidebar--current-keyset keyset
         lzy/sidebar--current-today  (time-to-days nil))
-  (lzy/keep-todo-or-ancestor-for-section keyset lzy/sidebar--current-today))
+  (lzy/keep-leaf-for-section keyset lzy/sidebar--current-today))
 
 (setq org-agenda-custom-commands
       '(("A" "Coding agents"
@@ -633,6 +633,9 @@ pruned -- their header stays visible even when the body is empty."
                                                               next-start))
                 (delete-region hdr-start next-start)))))))))
 
+(add-hook 'org-agenda-finalize-hook
+          #'lzy/org-todo-sidebar--group-by-ancestor-path
+          -50)
 (add-hook 'org-agenda-finalize-hook #'lzy/org-todo-sidebar--hide-empty-blocks)
 
 (defvar lzy/org-todo-sidebar-mode-map (make-sparse-keymap)
