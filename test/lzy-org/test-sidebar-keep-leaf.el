@@ -1,4 +1,4 @@
-;;; test/lzy-org/test-sidebar-keep-or-ancestor.el -*- lexical-binding: t -*-
+;;; test/lzy-org/test-sidebar-keep-leaf.el -*- lexical-binding: t -*-
 (require 'ert)
 (require 'org)
 (require 'lzy-org-sidebar-classify)
