@@ -380,27 +380,22 @@ If AGENT_CWD is unset, `default-directory' is used."
       (error (message "lzy/org-agent-open: clock-in failed: %s"
                       (error-message-string err))))))
 
-;;;###autoload
-(defun lzy/org-agent-kill ()
-  "Kill the agent buffer for the :AGENT: item at point.
-Sends `/exit' + RET to the agent (Claude's documented graceful-shutdown
-slash command), then force-kills the buffer after a 2s grace period if
-still alive.  Also deletes the session's state file under
+(defun lzy/org-agent--kill-session (plist)
+  "Shut down the agent session described by PLIST.
+Sends `/exit' + RET to the eat terminal (Claude's documented graceful-
+shutdown slash command), force-kills the buffer after a 2s grace period
+if still alive, and deletes the session's state file under
 `lzy/org-agent-state-dir' so the watcher doesn't reapply a stale state.
 
 Codex does not support `/exit' as a slash command; for codex sessions
 the string is harmless (echoed as a prompt at worst) and the force-kill
 still cleans up.
 
-Leaves the org keyword unchanged — user marks DONE manually when the
-work is finished. Leaves AGENT_INITIALIZED unchanged so the next
-`lzy/org-agent-open' resumes via `--resume <id>'.
+Returns non-nil if a buffer was killed or a state file was deleted.
 
 The watcher's filter ignores `deleted' events, so removing the state
 file does not retrigger `--apply-state'."
-  (interactive)
-  (let* ((plist (lzy/org-agent--at-point))
-         (buffer-name (plist-get plist :buffer-name))
+  (let* ((buffer-name (plist-get plist :buffer-name))
          (session-id (plist-get plist :session-id))
          (buf (get-buffer buffer-name))
          (did-something nil))
@@ -435,8 +430,71 @@ file does not retrigger `--apply-state'."
         (when (file-exists-p path)
           (setq did-something t)
           (delete-file path))))
-    (message (if did-something "Killed agent: %s" "No live agent or state for: %s")
-             buffer-name)))
+    did-something))
+
+;;;###autoload
+(defun lzy/org-agent-kill ()
+  "Kill the agent buffer for the :AGENT: item at point.
+
+Leaves the org keyword unchanged — user marks DONE manually when the
+work is finished. Leaves AGENT_INITIALIZED unchanged so the next
+`lzy/org-agent-open' resumes via `--resume <id>'.
+
+See `lzy/org-agent--kill-session' for the shutdown mechanics."
+  (interactive)
+  (let* ((plist (lzy/org-agent--at-point))
+         (did (lzy/org-agent--kill-session plist)))
+    (message (if did "Killed agent: %s" "No live agent or state for: %s")
+             (plist-get plist :buffer-name))))
+
+;; ---------------------------------------------------------------------------
+;; Done-state hook
+;;
+;; Fires when an :AGENT: heading transitions to DONE. Each hook function
+;; receives the resolved item plist (same shape as `lzy/org-agent--at-point').
+;; The watcher path in `--apply-state' let-binds
+;; `org-after-todo-state-change-hook' to nil, so this only runs on user-
+;; driven DONE transitions — which is what we want (the Claude hook script
+;; never emits DONE).
+
+(defcustom lzy/org-agent-done-hook '(lzy/org-agent-done-close-buffer)
+  "Abnormal hook run when an :AGENT: heading transitions to DONE.
+Each function is called with one argument: the agent item plist as
+returned by `lzy/org-agent--at-point' (keys: :type :cwd :cmd :args
+:session-id :initialized :buffer-name :marker).
+
+Customize this to attach automated behaviors when a coding-agent
+session is marked done — e.g. close the agent buffer, archive the
+heading, post a notification."
+  :type 'hook
+  :group 'lzy/org-agent)
+
+(defun lzy/org-agent-done-close-buffer (plist)
+  "Shut down and kill the agent buffer described by PLIST.
+Intended for `lzy/org-agent-done-hook'. Delegates to
+`lzy/org-agent--kill-session', so it sends `/exit' to the eat terminal,
+force-kills the buffer after a 2s grace period, and removes the
+session's state file."
+  (lzy/org-agent--kill-session plist))
+
+(defvar org-state)
+
+(defun lzy/org-agent--maybe-run-done-hook ()
+  "If point is on an :AGENT: heading transitioning to DONE, run
+`lzy/org-agent-done-hook' with the resolved item plist.
+
+Attached to `org-after-todo-state-change-hook'; `org-state' is bound
+by org to the new TODO state during the hook."
+  (when (and (boundp 'org-state)
+             (equal org-state "DONE")
+             (org-at-heading-p)
+             (member "AGENT" (org-get-tags nil t)))
+    (let ((plist (ignore-errors (lzy/org-agent--at-point))))
+      (when plist
+        (run-hook-with-args 'lzy/org-agent-done-hook plist)))))
+
+(add-hook 'org-after-todo-state-change-hook
+          #'lzy/org-agent--maybe-run-done-hook)
 
 ;; ---------------------------------------------------------------------------
 ;; org-capture template builder
