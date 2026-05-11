@@ -42,3 +42,4 @@ org-caldav-*
 straight/
 org-roam.db
 projects
+.claude/
