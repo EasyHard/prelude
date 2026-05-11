@@ -29,4 +29,28 @@ Returns one of the section keys defined by `lzy/sidebar-classify'."
     ;; Note: classifier arg order is (kw tags DEAD SCHED today).
     (lzy/sidebar-classify kw tags dead sched today)))
 
+(defun lzy/keep-todo-or-ancestor-for-section (keyset today)
+  "Agenda skip-function: keep heading if it or a descendant classifies
+into KEYSET. TODAY is `(time-to-days nil)'.
+
+Returns nil to keep the heading, or `subtree-end' to skip the whole
+subtree (standard agenda skip-function contract)."
+  (let* ((subtree-end (save-excursion (org-end-of-subtree t)))
+         (self-key    (lzy/sidebar--classify-at-point today))
+         (matches-self (memq self-key keyset))
+         (matches-descendant
+          (unless matches-self
+            (save-excursion
+              (forward-line 1)
+              (let ((found nil))
+                (while (and (not found)
+                            (< (point) subtree-end)
+                            (re-search-forward org-heading-regexp subtree-end t))
+                  (save-excursion
+                    (org-back-to-heading t)
+                    (when (memq (lzy/sidebar--classify-at-point today) keyset)
+                      (setq found t))))
+                found)))))
+    (if (or matches-self matches-descendant) nil subtree-end)))
+
 (provide 'lzy-org-sidebar)
