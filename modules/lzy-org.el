@@ -508,6 +508,7 @@ keyword (or nil) and TAGS is the inherited tag list."
                             (member "REFILE" tags)
                             (not (equal kw "HOLD")))))))
                  (org-tags-match-list-sublevels t)
+                 (org-agenda-sorting-strategy '(category-keep))
                  (org-agenda-prefix-format
                   '((tags . "%(lzy/agenda-level-indent)%i ")))
                  (org-agenda-overriding-header "Refile")))
@@ -520,6 +521,7 @@ keyword (or nil) and TAGS is the inherited tag list."
                             (not (member "REFILE" tags))
                             (not (equal kw "HOLD")))))))
                  (org-tags-match-list-sublevels t)
+                 (org-agenda-sorting-strategy '(category-keep))
                  (org-agenda-prefix-format
                   '((tags . "%(lzy/agenda-level-indent)%i ")))
                  (org-agenda-overriding-header "Todos")))
@@ -530,6 +532,7 @@ keyword (or nil) and TAGS is the inherited tag list."
                      (lambda (kw _tags)
                        (equal kw "HOLD")))))
                  (org-tags-match-list-sublevels t)
+                 (org-agenda-sorting-strategy '(category-keep))
                  (org-agenda-prefix-format
                   '((tags . "%(lzy/agenda-level-indent)%i ")))
                  (org-agenda-overriding-header "Hold")))))
