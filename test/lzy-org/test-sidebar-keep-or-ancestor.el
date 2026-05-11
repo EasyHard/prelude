@@ -52,3 +52,21 @@ call the skip-function with KEYSET. Returns nil (keep) or a position
     (should (null (t/skip-result
                    (format "* TODO Foo\nSCHEDULED: <%s>\n" yesterday)
                    "Foo" '(:overdue-deadline :overdue-sched))))))
+
+(ert-deftest skip-done-parent-of-refile-child ()
+  ;; A DONE parent with a REFILE child must be skipped wholesale -- the
+  ;; finished work shouldn't appear as a context line in Refile.
+  (should (t/skip-result
+           (concat "* DONE Done parent\n"
+                   "** TODO Sub :REFILE:\n")
+           "Done parent" '(:refile))))
+
+(ert-deftest skip-when-only-qualifying-descendant-is-under-done ()
+  ;; Plain parent -> DONE intermediate -> REFILE grandchild. The parent
+  ;; should be skipped because the only qualifying descendant sits inside
+  ;; a DONE subtree.
+  (should (t/skip-result
+           (concat "* Project\n"
+                   "** DONE Old phase\n"
+                   "*** TODO Stale sub :REFILE:\n")
+           "Project" '(:refile))))

@@ -33,25 +33,37 @@ Returns one of the section keys defined by `lzy/sidebar-classify'."
   "Agenda skip-function: keep heading if it or a descendant classifies
 into KEYSET. TODAY is `(time-to-days nil)'.
 
+DONE/CANCELLED subtrees are skipped wholesale -- a finished heading
+never appears, even as a parent-context line for a TODO descendant.
 Returns nil to keep the heading, or `subtree-end' to skip the whole
 subtree (standard agenda skip-function contract)."
-  (let* ((subtree-end (save-excursion (org-end-of-subtree t)))
-         (self-key    (lzy/sidebar--classify-at-point today))
-         (matches-self (memq self-key keyset))
-         (matches-descendant
-          (unless matches-self
-            (save-excursion
-              (forward-line 1)
-              (let ((found nil))
-                (while (and (not found)
-                            (< (point) subtree-end)
-                            (re-search-forward org-heading-regexp subtree-end t))
-                  (save-excursion
-                    (org-back-to-heading t)
-                    (when (memq (lzy/sidebar--classify-at-point today) keyset)
-                      (setq found t))))
-                found)))))
-    (if (or matches-self matches-descendant) nil subtree-end)))
+  (let ((subtree-end (save-excursion (org-end-of-subtree t))))
+    (cond
+     ((member (org-get-todo-state) lzy/sidebar--done-kws)
+      subtree-end)
+     (t
+      (let* ((self-key    (lzy/sidebar--classify-at-point today))
+             (matches-self (memq self-key keyset))
+             (matches-descendant
+              (unless matches-self
+                (save-excursion
+                  (forward-line 1)
+                  (let (found)
+                    (while (and (not found)
+                                (< (point) subtree-end)
+                                (re-search-forward org-heading-regexp
+                                                   subtree-end t))
+                      (org-back-to-heading t)
+                      (cond
+                       ((member (org-get-todo-state) lzy/sidebar--done-kws)
+                        (goto-char (org-end-of-subtree t)))
+                       (t
+                        (when (memq (lzy/sidebar--classify-at-point today)
+                                    keyset)
+                          (setq found t))
+                        (forward-line 1))))
+                    found)))))
+        (if (or matches-self matches-descendant) nil subtree-end))))))
 
 (defun lzy/agenda-level-indent ()
   "Return 2 spaces per outline level, used in `org-agenda-prefix-format'."
