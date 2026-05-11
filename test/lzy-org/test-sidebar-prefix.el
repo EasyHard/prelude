@@ -25,6 +25,15 @@
   ;; "Todos" section: no label, just indent. Level-1 heading -> "" indent.
   (should (equal "" (t/prefix-at "* TODO Foo\n" "Foo" '(:todos)))))
 
+(ert-deftest prefix-parent-context-no-label ()
+  ;; Parent line in a Refile section: classification is :none/headline, keyset
+  ;; is :refile -> parent-context -> empty (no label).
+  (should (equal ""
+                 (t/prefix-at
+                  (concat "* Parent\n"
+                          "** TODO Sub :REFILE:\n")
+                  "Parent" '(:refile)))))
+
 (ert-deftest prefix-deadline-week-shows-days ()
   (let* ((day (format-time-string "%Y-%m-%d"
                                   (time-add nil (days-to-time 3)))))
