@@ -460,36 +460,6 @@
     ;;        (org-tags-match-list-sublevels nil)))
     ))
 
-;; Two views to compare for showing sub-TODOs under their parents.
-;; `C-c a i' -> tags view that keeps non-TODO parents as context items.
-;; `C-c a p' -> org-super-agenda grouped by parent heading.
-(defun lzy/active-todo-p (kw _tags)
-  "Predicate: KW is an active (not-done) TODO keyword."
-  (and kw (not (member kw org-done-keywords))))
-
-(defun lzy/keep-todo-or-ancestor (predicate)
-  "Skip-function builder: keep heading if it or any descendant matches PREDICATE.
-PREDICATE is called as (PREDICATE KW TAGS), where KW is the TODO
-keyword (or nil) and TAGS is the inherited tag list."
-  (let* ((subtree-end (save-excursion (org-end-of-subtree t)))
-         (matches-self
-          (funcall predicate (org-get-todo-state) (org-get-tags)))
-         (matches-descendant
-          (save-excursion
-            (forward-line 1)
-            (let ((found nil))
-              (while (and (not found)
-                          (< (point) subtree-end)
-                          (re-search-forward org-todo-line-regexp subtree-end t))
-                (let* ((kw (match-string 2))
-                       (tags (save-excursion
-                               (org-back-to-heading t)
-                               (org-get-tags))))
-                  (when (funcall predicate kw tags)
-                    (setq found t))))
-              found))))
-    (if (or matches-self matches-descendant) nil subtree-end)))
-
 (defun lzy/sidebar--block-skip (keyset)
   "Skip-function used by every sidebar block. Sets the dynvars KEYSET and
 TODAY globally for the agenda redo pass so `lzy/sidebar-prefix' can read
@@ -619,11 +589,10 @@ them."
       empty)))
 
 (defun lzy/org-todo-sidebar--hide-empty-blocks ()
-  "In the sidebar, drop the Refile/Hold headers when their block is empty.
-Runs from `org-agenda-finalize-hook'. The Todos block is never touched."
+  "In the sidebar, drop any empty section header.
+Runs from `org-agenda-finalize-hook'."
   (when (equal (buffer-name) lzy/org-todo-sidebar-buffer-name)
     (let ((inhibit-read-only t)
-          (targets '("Refile" "Hold"))
           headers)
       (save-excursion
         (goto-char (point-min))
@@ -645,16 +614,8 @@ Runs from `org-agenda-finalize-hook'. The Todos block is never touched."
                    (next-start (cdr blk))
                    (body-start (save-excursion
                                  (goto-char hdr-start)
-                                 (line-beginning-position 2)))
-                   (header-text (string-trim
-                                 (buffer-substring-no-properties
-                                  hdr-start
-                                  (save-excursion
-                                    (goto-char hdr-start)
-                                    (line-end-position))))))
-              (when (and (member header-text targets)
-                         (lzy/org-todo-sidebar--block-empty-p
-                          body-start next-start))
+                                 (line-beginning-position 2))))
+              (when (lzy/org-todo-sidebar--block-empty-p body-start next-start)
                 (delete-region hdr-start next-start)))))))))
 
 (add-hook 'org-agenda-finalize-hook #'lzy/org-todo-sidebar--hide-empty-blocks)

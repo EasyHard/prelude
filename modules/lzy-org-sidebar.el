@@ -66,7 +66,7 @@ Bound dynamically by each block's skip-function and read by
   "Absolute integer day for today, bound for the duration of one
 agenda-redo pass. Avoids recomputing per line.")
 
-(defun lzy/sidebar--qualifying-date (key today)
+(defun lzy/sidebar--qualifying-date (key)
   "Return absolute day for the date that drove classification KEY at point."
   (let ((sched (lzy/sidebar--parse-date (org-entry-get nil "SCHEDULED")))
         (dead  (lzy/sidebar--parse-date (org-entry-get nil "DEADLINE"))))
@@ -100,10 +100,10 @@ Shape: \"<indent><label> \" for leaves, \"<indent>\" for parent-context."
                  (:overdue-sched    "[s]")
                  ((or :deadline-week :deadline-month
                       :sched-week :sched-month)
-                  (let ((d (lzy/sidebar--qualifying-date key today)))
+                  (let ((d (lzy/sidebar--qualifying-date key)))
                     (format "[%dd]" (- d today))))
                  ((or :next-3mo :far-future)
-                  (let* ((d (lzy/sidebar--qualifying-date key today))
+                  (let* ((d (lzy/sidebar--qualifying-date key))
                          (tm (org-time-from-absolute d)))
                     (format-time-string "[%m-%d]" tm)))
                  (_ "")))))
