@@ -466,7 +466,7 @@ TODAY globally for the agenda redo pass so `lzy/sidebar-prefix' can read
 them."
   (setq lzy/sidebar--current-keyset keyset
         lzy/sidebar--current-today  (time-to-days nil))
-  (lzy/keep-todo-or-ancestor-for-section keyset lzy/sidebar--current-today))
+  (lzy/keep-leaf-for-section keyset lzy/sidebar--current-today))
 
 (setq org-agenda-custom-commands
       '(("A" "Coding agents"

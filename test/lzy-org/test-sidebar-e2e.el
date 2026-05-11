@@ -17,7 +17,7 @@
   (defun lzy/sidebar--block-skip (keyset)
     (setq lzy/sidebar--current-keyset keyset
           lzy/sidebar--current-today  (time-to-days nil))
-    (lzy/keep-todo-or-ancestor-for-section keyset lzy/sidebar--current-today)))
+    (lzy/keep-leaf-for-section keyset lzy/sidebar--current-today)))
 
 (defun t/e2e-make-fixture-file ()
   "Write a temp org file with fixtures covering each sidebar section.
