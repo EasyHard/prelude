@@ -3,15 +3,20 @@
 (require 'lzy-org-agent)
 
 (defmacro lzy-org-agent--with-temp-org (text &rest body)
-  "Insert TEXT into a temp org buffer, position point on the first heading, run BODY."
+  "Insert TEXT into a temp org buffer, position point on the first heading, run BODY.
+Registers the project's `AGNT`/`INPT` workflow keywords so headings
+written with those keywords are parsed correctly — without this,
+`org-get-heading' leaves the keyword in the title and corrupts the
+buffer-name expectations."
   (declare (indent 1))
   `(with-temp-buffer
-     (org-mode)
-     (insert ,text)
-     (goto-char (point-min))
-     (re-search-forward "^\\*+ ")
-     (beginning-of-line)
-     ,@body))
+     (let ((org-todo-keywords '((sequence "AGNT(g)" "INPT(p)" "|" "DONE"))))
+       (org-mode)
+       (insert ,text)
+       (goto-char (point-min))
+       (re-search-forward "^\\*+ ")
+       (beginning-of-line)
+       ,@body)))
 
 (ert-deftest lzy-org-agent-at-point-claude ()
   (lzy-org-agent--with-temp-org
@@ -28,7 +33,7 @@
                      "0f9c4e21-aaaa-bbbb-cccc-dddddddddddd"))
       (should (string-suffix-p "Projects/foo" (plist-get plist :cwd)))
       (should (equal (plist-get plist :buffer-name)
-                     "*agent:claude:0f9c4e21*")))))
+                     "*agent:claude:Foo*")))))
 
 (ert-deftest lzy-org-agent-at-point-codex-no-session-yet ()
   (lzy-org-agent--with-temp-org
@@ -41,9 +46,10 @@
     (let ((plist (lzy/org-agent--at-point)))
       (should (eq (plist-get plist :type) 'codex))
       (should (null (plist-get plist :session-id)))
-      ;; Buffer name uses the org-id of the heading as a placeholder when
-      ;; no session id has been captured yet.
-      (should (string-prefix-p "*agent:codex:" (plist-get plist :buffer-name))))))
+      ;; Buffer name uses the heading's title, not the session id —
+      ;; a session id may not exist yet for fresh codex items.
+      (should (equal (plist-get plist :buffer-name)
+                     "*agent:codex:Foo*")))))
 
 (ert-deftest lzy-org-agent-at-point-not-on-agent-item ()
   (lzy-org-agent--with-temp-org
@@ -126,12 +132,26 @@ marker cache (later task) depends on this."
     (beginning-of-line)
     (should-error (lzy/org-agent--at-point) :type 'user-error)))
 
-(ert-deftest lzy-org-agent-short-id-handles-nil ()
-  "`lzy/org-agent--short-id' returns the question-mark placeholder when
-called with nil, so callers can build a buffer name even when no id
-exists yet."
-  (should (equal (lzy/org-agent--short-id nil) "????????"))
-  (should (equal (lzy/org-agent--short-id "abc") "abc"))
-  (should (equal (lzy/org-agent--short-id "abcdefghij") "abcdefgh")))
+(ert-deftest lzy-org-agent-sanitize-title-basic ()
+  "Sanitizer keeps human-readable text and strips characters that
+would corrupt the `*agent:…*' buffer-name wrapping."
+  (should (equal (lzy/org-agent--sanitize-title "Foo") "Foo"))
+  (should (equal (lzy/org-agent--sanitize-title "  Foo  ") "Foo"))
+  (should (equal (lzy/org-agent--sanitize-title "Foo *bar*") "Foo _bar_"))
+  (should (equal (lzy/org-agent--sanitize-title "") "????????"))
+  (should (equal (lzy/org-agent--sanitize-title nil) "????????")))
+
+(ert-deftest lzy-org-agent-at-point-buffer-name-sanitizes-title ()
+  "Asterisks in titles must not leak into the buffer name — they
+would unbalance the `*agent:…*' wrappers and confuse buffer matching."
+  (lzy-org-agent--with-temp-org
+      "* AGNT Build *thing* :AGENT:
+:PROPERTIES:
+:AGENT_TYPE: claude
+:AGENT_CWD: ~/tmp
+:END:
+"
+    (should (equal (plist-get (lzy/org-agent--at-point) :buffer-name)
+                   "*agent:claude:Build _thing_*"))))
 
 (provide 'test-at-point)
