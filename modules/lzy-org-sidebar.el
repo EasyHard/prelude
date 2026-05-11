@@ -53,4 +53,62 @@ subtree (standard agenda skip-function contract)."
                 found)))))
     (if (or matches-self matches-descendant) nil subtree-end)))
 
+(defun lzy/agenda-level-indent ()
+  "Return 2 spaces per outline level, used in `org-agenda-prefix-format'."
+  (make-string (* 2 (1- (or (org-current-level) 1))) ?\s))
+
+(defvar lzy/sidebar--current-keyset nil
+  "Section keyset for the agenda block currently being rendered.
+Bound dynamically by each block's skip-function and read by
+`lzy/sidebar-prefix' to decide leaf-vs-context for the prefix label.")
+
+(defvar lzy/sidebar--current-today nil
+  "Absolute integer day for today, bound for the duration of one
+agenda-redo pass. Avoids recomputing per line.")
+
+(defun lzy/sidebar--qualifying-date (key today)
+  "Return absolute day for the date that drove classification KEY at point."
+  (let ((sched (lzy/sidebar--parse-date (org-entry-get nil "SCHEDULED")))
+        (dead  (lzy/sidebar--parse-date (org-entry-get nil "DEADLINE"))))
+    (pcase key
+      ((or :deadline-week :deadline-month) dead)
+      ((or :sched-week :sched-month)        sched)
+      (:next-3mo
+       (cond ((and dead sched) (if (<= dead sched) dead sched))
+             (dead) (sched)))
+      (:far-future
+       (cond ((and dead sched) (if (<= dead sched) dead sched))
+             (dead) (sched)))
+      (_ nil))))
+
+(defun lzy/sidebar-prefix ()
+  "Prefix string for the sidebar agenda line at point.
+Shape: \"<indent><label> \" for leaves, \"<indent>\" for parent-context."
+  (let* ((today (or lzy/sidebar--current-today (time-to-days nil)))
+         (key   (lzy/sidebar--classify-at-point today))
+         (indent (lzy/agenda-level-indent))
+         (label
+          (and (memq key lzy/sidebar--current-keyset)
+               (pcase key
+                 (:refile "")
+                 (:todos  "")
+                 (:hold   "")
+                 (:today
+                  (let ((hm (lzy/sidebar--scheduled-time-at-point)))
+                    (if hm (format "[%02d:%02d]" (car hm) (cdr hm)) "")))
+                 (:overdue-deadline "[d]")
+                 (:overdue-sched    "[s]")
+                 ((or :deadline-week :deadline-month
+                      :sched-week :sched-month)
+                  (let ((d (lzy/sidebar--qualifying-date key today)))
+                    (format "[%dd]" (- d today))))
+                 ((or :next-3mo :far-future)
+                  (let* ((d (lzy/sidebar--qualifying-date key today))
+                         (tm (org-time-from-absolute d)))
+                    (format-time-string "[%m-%d]" tm)))
+                 (_ "")))))
+    (if (and label (not (string-empty-p label)))
+        (concat indent label " ")
+      indent)))
+
 (provide 'lzy-org-sidebar)
