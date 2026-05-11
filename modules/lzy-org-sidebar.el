@@ -72,6 +72,17 @@ agenda-redo pass. Avoids recomputing per line.")
              (dead) (sched)))
       (_ nil))))
 
+(defun lzy/sidebar--ancestor-titles-here ()
+  "Return ancestor titles for the heading at point, root-first.
+Parent of point is the last element. Returns nil at depth 1.
+Titles have TODO state, tags, priority cookie, and comment marker
+stripped via `org-get-heading'."
+  (save-excursion
+    (let (titles)
+      (while (org-up-heading-safe)
+        (push (org-get-heading t t t t) titles))
+      titles)))
+
 (defun lzy/sidebar-prefix ()
   "Prefix string for the sidebar agenda line at point.
 Every line that reaches this function is a qualifying leaf in the
