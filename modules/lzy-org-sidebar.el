@@ -197,24 +197,25 @@ header get a 2-space indent prepended; depth-1 leaves are left flush."
            ((not (equal path prev-path))
             (let ((parent-marker (lzy/sidebar--parent-marker-at-marker m))
                   (header-text (mapconcat #'identity path "/")))
-              (forward-line 0)              ; ensure point is at leaf BOL
-              (delete-region (point)        ; strip existing prefix indent
+              (forward-line 0)
+              (delete-region (point)
                              (progn (skip-chars-forward " \t") (point)))
-              (insert "  ")                 ; group-indent the leaf
-              (forward-line 0)              ; back to leaf BOL
+              ;; Indent inherits the leaf's text properties so org-agenda's
+              ;; `org-get-at-bol' finds `org-marker' / `org-hd-marker' for
+              ;; agenda commands invoked on grouped leaves.
+              (insert (apply #'propertize "  " (text-properties-at (point))))
+              (forward-line 0)
               (insert (propertize header-text
                                   'face 'lzy/sidebar-path-face
                                   'org-hd-marker parent-marker
                                   'lzy/sidebar-path-header t)
-                      "\n")                 ; header + newline above the indented leaf
-              ;; Now point is at the start of the leaf's content (after the "  ").
+                      "\n")
               (setq prev-path path)))
-           ;; Leaf with same path as prev: just indent.
            (t
             (forward-line 0)
             (delete-region (point)
                            (progn (skip-chars-forward " \t") (point)))
-            (insert "  ")
+            (insert (apply #'propertize "  " (text-properties-at (point))))
             (setq prev-path path))))
         (forward-line 1))
       (set-marker end-marker nil))))

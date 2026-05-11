@@ -398,4 +398,20 @@ TODO keywords or tags."
                              "^\\* Project Alpha"))))))))
       (delete-file tmp))))
 
+(ert-deftest e2e-grouped-leaf-bol-has-agenda-markers ()
+  "Inserted group-indent characters must carry the agenda line's text
+properties so `org-get-at-bol' (used by every agenda command) finds
+`org-marker' and `org-hd-marker' on grouped leaf lines."
+  (let ((tmp (t/e2e-make-grouped-fixture-file)))
+    (unwind-protect
+        (progn
+          (t/e2e-run-agenda tmp)
+          (with-current-buffer (get-buffer lzy/org-todo-sidebar-buffer-name)
+            (goto-char (point-min))
+            (should (re-search-forward "Alpha-1" nil t))
+            (forward-line 0)
+            (should (markerp (get-text-property (point) 'org-hd-marker)))
+            (should (markerp (get-text-property (point) 'org-marker)))))
+      (delete-file tmp))))
+
 (provide 'test-sidebar-e2e)
