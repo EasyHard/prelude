@@ -123,4 +123,14 @@ Shape: \"<indent><label> \" for leaves, \"<indent>\" for parent-context."
         (concat indent label " ")
       indent)))
 
+(defface lzy/sidebar-path-face
+  '((t (:inherit shadow)))
+  "Face for path-header lines in the ORG Todo sidebar.
+At load time we try to inherit from `org-agenda-structure-secondary'
+if available, falling back to `shadow' on older Org versions.")
+
+(when (facep 'org-agenda-structure-secondary)
+  (set-face-attribute 'lzy/sidebar-path-face nil
+                      :inherit 'org-agenda-structure-secondary))
+
 (provide 'lzy-org-sidebar)
