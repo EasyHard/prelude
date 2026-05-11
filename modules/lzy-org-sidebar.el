@@ -120,14 +120,10 @@ and re-adds 2 spaces under a path-header line when applicable."
       (concat indent label " "))))
 
 (defface lzy/sidebar-path-face
-  '((t (:inherit shadow)))
+  '((t (:inherit default)))
   "Face for path-header lines in the ORG Todo sidebar.
-At load time we try to inherit from `org-agenda-structure-secondary'
-if available, falling back to `shadow' on older Org versions.")
-
-(when (facep 'org-agenda-structure-secondary)
-  (set-face-attribute 'lzy/sidebar-path-face nil
-                      :inherit 'org-agenda-structure-secondary))
+Inherits `default' so path-headers visually read as plain agenda
+items rather than section headers.")
 
 (defun lzy/sidebar--section-bounds-list ()
   "Return ((HDR-START . NEXT-START) ...) for every section block in the
