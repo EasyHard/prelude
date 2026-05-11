@@ -59,7 +59,7 @@
 ;; Org-mode helps you keep TODO lists, notes and more.
 ;; TODO: move my org mode configuration here.
 (require 'lzy-org)
-
+(require 'lzy-denote)
 ;;; Programming languages support
 ;;
 ;; Modules for a few very common programming languages
