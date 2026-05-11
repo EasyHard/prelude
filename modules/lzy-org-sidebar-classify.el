@@ -6,6 +6,10 @@
 Mirrors the active part of `org-todo-keywords' set in lzy-org.el.
 Update both places if the keyword set changes.")
 
+(defconst lzy/sidebar--done-kws '("DONE" "CANCELLED")
+  "Keywords representing a done/cancelled state. Always excluded from
+the sidebar, even if the heading has a REFILE or AGENT tag.")
+
 (defun lzy/sidebar-classify (kw tags dead sched today)
   "Classify a heading into a sidebar section key.
 
@@ -14,13 +18,19 @@ strings. DEAD and SCHED are absolute integer days (as from
 `time-to-days') or nil. TODAY is the absolute integer day for
 today's date.
 
+AGENT-tagged headings pass the gate even when KW isn't an active
+TODO keyword, so e.g. `AGNT :AGENT:' items still get classified by
+date. Done/cancelled headings are always rejected.
+
 Returns one of :refile :hold :today :overdue-deadline :overdue-sched
 :todos :deadline-week :deadline-month :sched-week :sched-month
 :next-3mo :far-future :none."
   (cond
+   ((member kw lzy/sidebar--done-kws) :none)
    ((not (or (member kw lzy/sidebar--active-todo-kws)
              (equal kw "HOLD")
-             (member "REFILE" tags)))
+             (member "REFILE" tags)
+             (member "AGENT" tags)))
     :none)
    ((member "REFILE" tags) :refile)
    ((equal kw "HOLD") :hold)

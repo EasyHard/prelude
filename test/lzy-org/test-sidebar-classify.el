@@ -81,3 +81,29 @@
               (lzy/sidebar-classify "TODO" nil (+ t-today 200) nil t-today)))
   (should (eq :far-future
               (lzy/sidebar-classify "TODO" nil nil (+ t-today 200) t-today))))
+
+(ert-deftest classify-done-with-refile-rejected ()
+  ;; DONE/CANCELLED beats REFILE -- a finished item stays out of the sidebar.
+  (should (eq :none
+              (lzy/sidebar-classify "DONE" '("REFILE") nil nil t-today)))
+  (should (eq :none
+              (lzy/sidebar-classify "CANCELLED" '("REFILE") nil nil t-today))))
+
+(ert-deftest classify-done-with-agent-rejected ()
+  (should (eq :none
+              (lzy/sidebar-classify "DONE" '("AGENT") nil nil t-today))))
+
+(ert-deftest classify-agent-tag-passes-gate ()
+  ;; AGNT keyword isn't an active TODO, but the AGENT tag lets it through
+  ;; and date rules apply.
+  (should (eq :todos
+              (lzy/sidebar-classify "AGNT" '("AGENT") nil nil t-today)))
+  (should (eq :today
+              (lzy/sidebar-classify "AGNT" '("AGENT") nil t-today t-today)))
+  (should (eq :deadline-week
+              (lzy/sidebar-classify "AGNT" '("AGENT")
+                                    (+ t-today 3) nil t-today))))
+
+(ert-deftest classify-agent-tag-with-hold ()
+  (should (eq :hold
+              (lzy/sidebar-classify "HOLD" '("AGENT") nil nil t-today))))
