@@ -122,13 +122,22 @@ session-bearing parent would ambiguously resolve to the parent's session.")
   (message "lzy-org-agent: org-use-property-inheritance has unrecognized value %S; agent properties may not inherit"
            org-use-property-inheritance)))
 
-(defun lzy/org-agent--short-id (id)
-  "Return the first 8 chars of ID, or ID itself if shorter."
-  (if (and id (>= (length id) 8)) (substring id 0 8) (or id "????????")))
+(defun lzy/org-agent--sanitize-title (title)
+  "Make TITLE safe for use inside an `*agent:…*' buffer name.
+Trims surrounding whitespace, replaces `*' with `_' so the
+wrapping asterisks of the buffer name stay balanced, and falls
+back to a question-mark placeholder when TITLE is nil or empty
+after trimming."
+  (let ((trimmed (and title (string-trim title))))
+    (if (or (null trimmed) (string-empty-p trimmed))
+        "????????"
+      (replace-regexp-in-string "\\*" "_" trimmed))))
 
-(defun lzy/org-agent--buffer-name (type id)
-  "Buffer name for an agent of TYPE (symbol) with session ID (string)."
-  (format "*agent:%s:%s*" (symbol-name type) (lzy/org-agent--short-id id)))
+(defun lzy/org-agent--buffer-name (type title)
+  "Buffer name for an agent of TYPE (symbol) and heading TITLE (string)."
+  (format "*agent:%s:%s*"
+          (symbol-name type)
+          (lzy/org-agent--sanitize-title title)))
 
 (defun lzy/org-agent--at-point ()
   "Return a plist describing the agent item at point.
@@ -158,18 +167,7 @@ count as not-initialized."
          (args (org-entry-get (point) "AGENT_ARGS" t))
          (session-id (org-entry-get (point) "AGENT_SESSION_ID"))
          (initialized (org-entry-get (point) "AGENT_INITIALIZED"))
-         (id-for-buffer
-          ;; Pure: read existing :ID: if present, never create one.
-          ;; Fall back to a stable hash that includes the buffer's
-          ;; file name so two codex headings with the same title in
-          ;; different files don't collide on placeholder buffer name.
-          (or session-id
-              (org-id-get nil nil)
-              (secure-hash
-               'sha1
-               (concat (or (buffer-file-name) "")
-                       "\0"
-                       (or (org-get-heading t t t t) ""))))))
+         (title (org-get-heading t t t t)))
     (unless type
       (user-error "Missing AGENT_TYPE on :AGENT: heading"))
     (list :type type
@@ -178,7 +176,7 @@ count as not-initialized."
           :args args
           :session-id session-id
           :initialized (and initialized (string= initialized "t"))
-          :buffer-name (lzy/org-agent--buffer-name type id-for-buffer)
+          :buffer-name (lzy/org-agent--buffer-name type title)
           :marker (point-marker))))
 
 (defun lzy/org-agent--splice-id (template id)
