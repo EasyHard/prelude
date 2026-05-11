@@ -588,9 +588,15 @@ them."
         (forward-line 1))
       empty)))
 
+(defvar lzy/org-todo-sidebar--prunable-headers '("Refile" "Overdue")
+  "Section headers that get pruned when their block is empty.
+Other sections always render their header even when empty, so the
+sidebar layout stays predictable.")
+
 (defun lzy/org-todo-sidebar--hide-empty-blocks ()
-  "In the sidebar, drop any empty section header.
-Runs from `org-agenda-finalize-hook'."
+  "In the sidebar, drop empty Refile/Overdue section headers.
+Runs from `org-agenda-finalize-hook'. Other sections are never
+pruned -- their header stays visible even when the body is empty."
   (when (equal (buffer-name) lzy/org-todo-sidebar-buffer-name)
     (let ((inhibit-read-only t)
           headers)
@@ -614,8 +620,17 @@ Runs from `org-agenda-finalize-hook'."
                    (next-start (cdr blk))
                    (body-start (save-excursion
                                  (goto-char hdr-start)
-                                 (line-beginning-position 2))))
-              (when (lzy/org-todo-sidebar--block-empty-p body-start next-start)
+                                 (line-beginning-position 2)))
+                   (header-text (string-trim
+                                 (buffer-substring-no-properties
+                                  hdr-start
+                                  (save-excursion
+                                    (goto-char hdr-start)
+                                    (line-end-position))))))
+              (when (and (member header-text
+                                 lzy/org-todo-sidebar--prunable-headers)
+                         (lzy/org-todo-sidebar--block-empty-p body-start
+                                                              next-start))
                 (delete-region hdr-start next-start)))))))))
 
 (add-hook 'org-agenda-finalize-hook #'lzy/org-todo-sidebar--hide-empty-blocks)
