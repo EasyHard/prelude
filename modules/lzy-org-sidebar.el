@@ -4,6 +4,8 @@
 (require 'org)
 (require 'lzy-org-sidebar-classify)
 
+(defvar lzy/org-todo-sidebar-buffer-name)
+
 (defun lzy/sidebar--parse-date (s)
   "Parse an org SCHEDULED/DEADLINE timestamp string S to absolute days.
 Returns nil if S is nil."
@@ -125,5 +127,106 @@ if available, falling back to `shadow' on older Org versions.")
 (when (facep 'org-agenda-structure-secondary)
   (set-face-attribute 'lzy/sidebar-path-face nil
                       :inherit 'org-agenda-structure-secondary))
+
+(defun lzy/sidebar--section-bounds-list ()
+  "Return ((HDR-START . NEXT-START) ...) for every section block in the
+current agenda buffer. NEXT-START is `point-max' for the last section.
+Sections are detected by the `org-agenda-structural-header' text
+property -- same mechanism as `--hide-empty-blocks'."
+  (let (heads)
+    (save-excursion
+      (goto-char (point-min))
+      (while (not (eobp))
+        (when (get-text-property (point) 'org-agenda-structural-header)
+          (push (point) heads))
+        (forward-line 1)))
+    (setq heads (nreverse heads))
+    (when heads
+      (let ((next (append (cdr heads) (list (point-max))))
+            pairs)
+        (while heads
+          (push (cons (car heads) (car next)) pairs)
+          (setq heads (cdr heads)
+                next  (cdr next)))
+        (nreverse pairs)))))
+
+(defun lzy/sidebar--line-leaf-marker ()
+  "Return `org-hd-marker' for the line at point, or nil for non-leaf lines."
+  (get-text-property (line-beginning-position) 'org-hd-marker))
+
+(defun lzy/sidebar--ancestor-titles-at-marker (m)
+  "Visit marker M in its source buffer and return ancestor titles
+root-first. Caller must ensure M is a live marker with a live buffer."
+  (when (and (markerp m) (marker-buffer m))
+    (with-current-buffer (marker-buffer m)
+      (save-excursion
+        (goto-char m)
+        (lzy/sidebar--ancestor-titles-here)))))
+
+(defun lzy/sidebar--parent-marker-at-marker (m)
+  "Return a marker for the immediate parent of M in its source buffer,
+or nil if M is at depth 1."
+  (when (and (markerp m) (marker-buffer m))
+    (with-current-buffer (marker-buffer m)
+      (save-excursion
+        (goto-char m)
+        (when (org-up-heading-safe)
+          (point-marker))))))
+
+(defun lzy/sidebar--rewrite-section-grouping (body-start body-end)
+  "Within BODY-START..BODY-END, group consecutive leaf lines sharing an
+ancestor path under a single path-header line. Leaf lines under a
+header get a 2-space indent prepended; depth-1 leaves are left flush."
+  (save-excursion
+    (let ((prev-path 'unset)
+          (end-marker (copy-marker body-end t)))
+      (goto-char body-start)
+      (while (< (point) end-marker)
+        (let* ((m (lzy/sidebar--line-leaf-marker))
+               (path (and m (lzy/sidebar--ancestor-titles-at-marker m))))
+          (cond
+           ;; Non-leaf line (separator, blank, etc.): leave as-is, reset prev.
+           ((null m)
+            (setq prev-path 'unset))
+           ;; Depth-1 leaf: no header, no indent. Reset prev so a later same-path
+           ;; group still emits a header.
+           ((null path)
+            (setq prev-path 'unset))
+           ;; Leaf with non-empty path. If it differs from prev, emit a header.
+           ((not (equal path prev-path))
+            (let* ((parent-marker (lzy/sidebar--parent-marker-at-marker m))
+                   (header-text (mapconcat #'identity path "/"))
+                   (line-start (line-beginning-position)))
+              (save-excursion
+                (goto-char line-start)
+                (insert (propertize header-text
+                                    'face 'lzy/sidebar-path-face
+                                    'org-hd-marker parent-marker
+                                    'lzy/sidebar-path-header t)
+                        "\n"))
+              ;; Indent the leaf line itself.
+              (goto-char (line-beginning-position))
+              (insert "  ")
+              (setq prev-path path)))
+           ;; Leaf with same path as prev: just indent.
+           (t
+            (insert "  ")
+            (setq prev-path path))))
+        (forward-line 1))
+      (set-marker end-marker nil))))
+
+(defun lzy/org-todo-sidebar--group-by-ancestor-path ()
+  "Post-process the sidebar agenda buffer: group leaves by ancestor path.
+Hooked to `org-agenda-finalize-hook' with depth -50 so it runs before
+`--hide-empty-blocks'."
+  (when (equal (buffer-name) lzy/org-todo-sidebar-buffer-name)
+    (let ((inhibit-read-only t))
+      (dolist (bounds (lzy/sidebar--section-bounds-list))
+        (let* ((hdr-start (car bounds))
+               (next-start (cdr bounds))
+               (body-start (save-excursion
+                             (goto-char hdr-start)
+                             (line-beginning-position 2))))
+          (lzy/sidebar--rewrite-section-grouping body-start next-start))))))
 
 (provide 'lzy-org-sidebar)

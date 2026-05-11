@@ -633,6 +633,9 @@ pruned -- their header stays visible even when the body is empty."
                                                               next-start))
                 (delete-region hdr-start next-start)))))))))
 
+(add-hook 'org-agenda-finalize-hook
+          #'lzy/org-todo-sidebar--group-by-ancestor-path
+          -50)
 (add-hook 'org-agenda-finalize-hook #'lzy/org-todo-sidebar--hide-empty-blocks)
 
 (defvar lzy/org-todo-sidebar-mode-map (make-sparse-keymap)
