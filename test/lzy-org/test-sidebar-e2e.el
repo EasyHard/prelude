@@ -256,26 +256,20 @@ or nil if not present in that section."
 
 (defun t/e2e-make-grouped-fixture-file ()
   "Write a temp org file exercising the grouped-path rendering.
-
-NOTE: `lzy/keep-leaf-for-section' skips whole subtrees of headings
-that don't themselves qualify, so every ancestor that should appear
-as a leaf in the rendered section must itself be a qualifying TODO
-with the same tag. Non-qualifying ancestors would prune their
-TODO descendants out of the agenda entirely (see test
-`skip-parent-even-when-descendant-matches')."
+Non-TODO project headings act as parents; only the leaf TODOs qualify."
   (let ((tmp (make-temp-file "sidebar-e2e-grouped-" nil ".org")))
     (with-temp-file tmp
       (insert
        (concat
         ;; Depth-1 leaf -- no path-header, no indent.
         "* TODO Top-only :REFILE:\n"
-        ;; Two siblings under one parent -- one path-header, two indented leaves.
-        "* TODO Project Alpha :REFILE:\n"
+        ;; Two siblings under one non-TODO parent.
+        "* Project Alpha\n"
         "** TODO Alpha-1 :REFILE:\n"
         "** TODO Alpha-2 :REFILE:\n"
-        ;; Depth-3 -- path-header is two segments.
-        "* TODO Project Beta :REFILE:\n"
-        "** TODO Phase one :REFILE:\n"
+        ;; Depth-3 -- two non-TODO ancestors, path-header has two segments.
+        "* Project Beta\n"
+        "** Phase one\n"
         "*** TODO Beta-1-1 :REFILE:\n"
         ;; Parent that is itself a qualifying TODO with a qualifying child.
         ;; Parent shows under its own path (depth-1, no header); child shows
@@ -300,12 +294,13 @@ SECTION-HEADER's body, in buffer order."
           (nreverse lines))))))
 
 (defun t/e2e-path-header-line-p (line text)
-  "Non-nil if LINE is a path-header line whose trimmed text equals TEXT.
+  "Non-nil if LINE is a path-header line whose text equals TEXT exactly.
 Path-header lines carry the `lzy/sidebar-path-header' marker text
 property in the live buffer, but the helpers in this file work with
-plain strings -- so we use trimmed equality as a proxy. TEXT must
-not contain TODO keywords or tags."
-  (string-equal (string-trim line) text))
+plain strings -- so we use string equality as a proxy. Path headers
+are rendered flush (no leading whitespace). TEXT must not contain
+TODO keywords or tags."
+  (string-equal line text))
 
 (ert-deftest e2e-grouped-paths-rendering ()
   (let ((tmp (t/e2e-make-grouped-fixture-file)))
@@ -337,9 +332,9 @@ not contain TODO keywords or tags."
                 (should alpha-2)
                 (should (< alpha-h alpha-1))
                 (should (< alpha-1 alpha-2))
-                ;; Indented leaves under the header.
-                (should (string-match-p "^  " (nth alpha-1 lines)))
-                (should (string-match-p "^  " (nth alpha-2 lines))))
+                ;; Indented leaves under the header -- exactly 2 spaces.
+                (should (string-match-p "^  [^ ]" (nth alpha-1 lines)))
+                (should (string-match-p "^  [^ ]" (nth alpha-2 lines))))
               ;; Depth-3 header carries both ancestor segments joined by "/".
               (should (cl-position-if
                        (lambda (l)
@@ -367,7 +362,7 @@ not contain TODO keywords or tags."
                 (should gamma-child)
                 (should (< gamma-leaf gamma-hdr))
                 (should (< gamma-hdr gamma-child))
-                (should (string-match-p "^  " (nth gamma-child lines)))))))
+                (should (string-match-p "^  [^ ]" (nth gamma-child lines)))))))
       (delete-file tmp))))
 
 (ert-deftest e2e-grouped-path-header-has-parent-marker ()
@@ -378,26 +373,20 @@ not contain TODO keywords or tags."
         (progn
           (t/e2e-run-agenda tmp)
           (with-current-buffer (get-buffer lzy/org-todo-sidebar-buffer-name)
-            ;; Locate the Alpha path-header by its dedicated text property
-            ;; rather than by line content (more robust to incidental
-            ;; whitespace prepended by the grouping pass). The property
-            ;; lives on the header text proper, not on any leading
-            ;; whitespace, so skip indent before reading the property.
+            ;; Locate the Alpha path-header by its dedicated text property.
+            ;; Path-header lines are rendered flush, so the property lives at
+            ;; line-beginning-position.
             (goto-char (point-min))
             (let (header-pos)
               (while (and (not header-pos) (not (eobp)))
-                (let ((scan (save-excursion
-                              (goto-char (line-beginning-position))
-                              (skip-chars-forward " \t")
-                              (point))))
-                  (when (and (get-text-property scan
+                (let ((bol (line-beginning-position)))
+                  (when (and (get-text-property bol
                                                 'lzy/sidebar-path-header)
                              (string-equal
-                              (string-trim
-                               (buffer-substring-no-properties
-                                (line-beginning-position) (line-end-position)))
+                              (buffer-substring-no-properties
+                               bol (line-end-position))
                               "Project Alpha"))
-                    (setq header-pos scan)))
+                    (setq header-pos bol)))
                 (forward-line 1))
               (should header-pos)
               (let ((m (get-text-property header-pos 'org-hd-marker)))
@@ -406,7 +395,7 @@ not contain TODO keywords or tags."
                   (save-excursion
                     (goto-char m)
                     (should (looking-at-p
-                             "^\\* TODO Project Alpha"))))))))
+                             "^\\* Project Alpha"))))))))
       (delete-file tmp))))
 
 (provide 'test-sidebar-e2e)

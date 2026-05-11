@@ -35,16 +35,17 @@ Returns one of the section keys defined by `lzy/sidebar-classify'."
   "Agenda skip-function: keep heading only if it itself classifies
 into KEYSET. TODAY is `(time-to-days nil)'.
 
-DONE/CANCELLED headings never qualify. Returns nil to keep, or
-`subtree-end' to skip the whole subtree (the standard skip-function
-contract)."
-  (let ((subtree-end (save-excursion (org-end-of-subtree t))))
-    (cond
-     ((member (org-get-todo-state) lzy/sidebar--done-kws)
-      subtree-end)
-     ((memq (lzy/sidebar--classify-at-point today) keyset)
-      nil)
-     (t subtree-end))))
+DONE/CANCELLED subtrees are skipped wholesale (no qualifying descendant
+should appear under a finished branch). Non-qualifying non-DONE
+headings are skipped at the line level so qualifying descendants are
+still reached. Returns nil to keep, a buffer position to skip to
+(standard skip-function contract)."
+  (cond
+   ((member (org-get-todo-state) lzy/sidebar--done-kws)
+    (save-excursion (org-end-of-subtree t)))
+   ((memq (lzy/sidebar--classify-at-point today) keyset)
+    nil)
+   (t (line-end-position))))
 
 (defun lzy/agenda-level-indent ()
   "Return 2 spaces per outline level, used in `org-agenda-prefix-format'."
@@ -194,22 +195,25 @@ header get a 2-space indent prepended; depth-1 leaves are left flush."
             (setq prev-path 'unset))
            ;; Leaf with non-empty path. If it differs from prev, emit a header.
            ((not (equal path prev-path))
-            (let* ((parent-marker (lzy/sidebar--parent-marker-at-marker m))
-                   (header-text (mapconcat #'identity path "/"))
-                   (line-start (line-beginning-position)))
-              (save-excursion
-                (goto-char line-start)
-                (insert (propertize header-text
-                                    'face 'lzy/sidebar-path-face
-                                    'org-hd-marker parent-marker
-                                    'lzy/sidebar-path-header t)
-                        "\n"))
-              ;; Indent the leaf line itself.
-              (goto-char (line-beginning-position))
-              (insert "  ")
+            (let ((parent-marker (lzy/sidebar--parent-marker-at-marker m))
+                  (header-text (mapconcat #'identity path "/")))
+              (forward-line 0)              ; ensure point is at leaf BOL
+              (delete-region (point)        ; strip existing prefix indent
+                             (progn (skip-chars-forward " \t") (point)))
+              (insert "  ")                 ; group-indent the leaf
+              (forward-line 0)              ; back to leaf BOL
+              (insert (propertize header-text
+                                  'face 'lzy/sidebar-path-face
+                                  'org-hd-marker parent-marker
+                                  'lzy/sidebar-path-header t)
+                      "\n")                 ; header + newline above the indented leaf
+              ;; Now point is at the start of the leaf's content (after the "  ").
               (setq prev-path path)))
            ;; Leaf with same path as prev: just indent.
            (t
+            (forward-line 0)
+            (delete-region (point)
+                           (progn (skip-chars-forward " \t") (point)))
             (insert "  ")
             (setq prev-path path))))
         (forward-line 1))
