@@ -1,0 +1,242 @@
+;;; test/lzy-org/test-sidebar-e2e.el -*- lexical-binding: t -*-
+;; End-to-end test for the 11-section ORG Todo sidebar agenda.
+;; Builds a fixture org file, registers a copy of the "i" custom command
+;; (we can't load lzy-org.el wholesale in batch), runs the agenda, and
+;; asserts each fixture heading appears under the expected section with
+;; the expected prefix label.
+
+(require 'ert)
+(require 'org)
+(require 'org-agenda)
+(require 'lzy-org-sidebar-classify)
+(require 'lzy-org-sidebar)
+
+;; lzy/sidebar--block-skip lives in lzy-org.el; provide a local copy so we
+;; don't need to load all of lzy-org.el (which pulls in many other deps).
+(unless (fboundp 'lzy/sidebar--block-skip)
+  (defun lzy/sidebar--block-skip (keyset)
+    (setq lzy/sidebar--current-keyset keyset
+          lzy/sidebar--current-today  (time-to-days nil))
+    (lzy/keep-todo-or-ancestor-for-section keyset lzy/sidebar--current-today)))
+
+(defun t/e2e-make-fixture-file ()
+  "Write a temp org file with fixtures covering each sidebar section.
+Returns the path."
+  (let* ((tmp (make-temp-file "sidebar-e2e-" nil ".org"))
+         (today     (format-time-string "%Y-%m-%d"))
+         (in-3d     (format-time-string "%Y-%m-%d" (time-add nil (days-to-time 3))))
+         (in-15d    (format-time-string "%Y-%m-%d" (time-add nil (days-to-time 15))))
+         (in-60d    (format-time-string "%Y-%m-%d" (time-add nil (days-to-time 60))))
+         (in-200d   (format-time-string "%Y-%m-%d" (time-add nil (days-to-time 200))))
+         (yesterday (format-time-string "%Y-%m-%d"
+                                        (time-subtract nil (days-to-time 1)))))
+    (with-temp-file tmp
+      (insert
+       (format
+        (concat
+         "* TODO FIX1-refile-only :REFILE:\n"
+         "* TODO FIX2-today-1430\nSCHEDULED: <%s 14:30>\n"
+         "* TODO FIX3-overdue-deadline\nDEADLINE: <%s>\n"
+         "* TODO FIX4-overdue-sched\nSCHEDULED: <%s>\n"
+         "* TODO FIX5-todos-no-dates\n"
+         "* TODO FIX6-deadline-week\nDEADLINE: <%s>\n"
+         "* TODO FIX7-deadline-month\nDEADLINE: <%s>\n"
+         "* TODO FIX8-sched-week\nSCHEDULED: <%s>\n"
+         "* TODO FIX9-sched-month\nSCHEDULED: <%s>\n"
+         "* TODO FIX10-next-3mo\nDEADLINE: <%s>\n"
+         "* TODO FIX11-far-future\nDEADLINE: <%s>\n"
+         "* HOLD FIX12-hold\n"
+         "* DONE FIX13-done-must-not-appear\n")
+        today yesterday yesterday in-3d in-15d in-3d in-15d in-60d in-200d)))
+    tmp))
+
+(defconst t/e2e-section-headers
+  '("Refile"
+    "Scheduled today"
+    "Overdue"
+    "Todos"
+    "Deadline this week"
+    "Deadline this month"
+    "Scheduled this week"
+    "Scheduled this month"
+    "Deadline/Scheduled in next 3 months"
+    "Far future"
+    "Hold"))
+
+(defun t/e2e-find-header (header)
+  "Return start-of-line position of HEADER in current buffer, or nil."
+  (save-excursion
+    (goto-char (point-min))
+    (when (re-search-forward (concat "^" (regexp-quote header) "$") nil t)
+      (line-beginning-position))))
+
+(defun t/e2e-next-header-pos (after-pos)
+  "Return position of the next known section header at line-start after
+AFTER-POS, or `point-max' if none."
+  (let ((best (point-max)))
+    (dolist (h t/e2e-section-headers)
+      (save-excursion
+        (goto-char after-pos)
+        (forward-line 1)
+        (when (re-search-forward (concat "^" (regexp-quote h) "$") nil t)
+          (let ((p (line-beginning-position)))
+            (when (and (> p after-pos) (< p best))
+              (setq best p))))))
+    best))
+
+(defun t/e2e-section-bounds (section-header)
+  "Return (start . end) buffer positions for the body of SECTION-HEADER,
+or nil if absent (pruned-or-not-rendered)."
+  (let ((hdr (t/e2e-find-header section-header)))
+    (when hdr
+      (save-excursion
+        (goto-char hdr)
+        (let ((start (line-beginning-position 2))   ; line after header
+              (end (t/e2e-next-header-pos hdr)))
+          (cons start end))))))
+
+(defun t/e2e-agenda-text-in-section (section-header heading-substring)
+  "Return the agenda line containing HEADING-SUBSTRING under SECTION-HEADER,
+or nil if not present in that section."
+  (let ((bounds (t/e2e-section-bounds section-header)))
+    (when bounds
+      (save-excursion
+        (goto-char (car bounds))
+        (let (found)
+          (while (and (not found) (< (point) (cdr bounds)))
+            (let ((line (buffer-substring-no-properties
+                         (line-beginning-position) (line-end-position))))
+              (when (string-match-p (regexp-quote heading-substring) line)
+                (setq found line)))
+            (forward-line 1))
+          found)))))
+
+(defun t/e2e-run-agenda (tmp)
+  "Set up fixtures and run the 11-block \"i\" agenda. TMP is the fixture path."
+  (setq org-agenda-files (list tmp))
+  (setq-default org-todo-keywords
+                '((sequence "TODO(t)" "NEXT(n)" "HOLD(h)" "|"
+                            "DONE(d)" "CANCELLED(c)")))
+  ;; Replicate the 11-block "i" entry from lzy-org.el. Keep in sync if rules
+  ;; change there.
+  (setq org-agenda-custom-commands
+        '(("i" "TODO sidebar with 11 sections"
+           ((tags "LEVEL>0"
+                  ((org-agenda-overriding-header "Refile")
+                   (org-tags-match-list-sublevels t)
+                   (org-agenda-sorting-strategy '(category-keep))
+                   (org-agenda-prefix-format '((tags . "%(lzy/sidebar-prefix)")))
+                   (org-agenda-skip-function
+                    (lambda () (lzy/sidebar--block-skip '(:refile))))))
+            (tags "LEVEL>0"
+                  ((org-agenda-overriding-header "Scheduled today")
+                   (org-tags-match-list-sublevels t)
+                   (org-agenda-sorting-strategy '(category-keep))
+                   (org-agenda-prefix-format '((tags . "%(lzy/sidebar-prefix)")))
+                   (org-agenda-skip-function
+                    (lambda () (lzy/sidebar--block-skip '(:today))))))
+            (tags "LEVEL>0"
+                  ((org-agenda-overriding-header "Overdue")
+                   (org-tags-match-list-sublevels t)
+                   (org-agenda-sorting-strategy '(category-keep))
+                   (org-agenda-prefix-format '((tags . "%(lzy/sidebar-prefix)")))
+                   (org-agenda-skip-function
+                    (lambda ()
+                      (lzy/sidebar--block-skip
+                       '(:overdue-deadline :overdue-sched))))))
+            (tags "LEVEL>0"
+                  ((org-agenda-overriding-header "Todos")
+                   (org-tags-match-list-sublevels t)
+                   (org-agenda-sorting-strategy '(category-keep))
+                   (org-agenda-prefix-format '((tags . "%(lzy/sidebar-prefix)")))
+                   (org-agenda-skip-function
+                    (lambda () (lzy/sidebar--block-skip '(:todos))))))
+            (tags "LEVEL>0"
+                  ((org-agenda-overriding-header "Deadline this week")
+                   (org-tags-match-list-sublevels t)
+                   (org-agenda-sorting-strategy '(category-keep))
+                   (org-agenda-prefix-format '((tags . "%(lzy/sidebar-prefix)")))
+                   (org-agenda-skip-function
+                    (lambda () (lzy/sidebar--block-skip '(:deadline-week))))))
+            (tags "LEVEL>0"
+                  ((org-agenda-overriding-header "Deadline this month")
+                   (org-tags-match-list-sublevels t)
+                   (org-agenda-sorting-strategy '(category-keep))
+                   (org-agenda-prefix-format '((tags . "%(lzy/sidebar-prefix)")))
+                   (org-agenda-skip-function
+                    (lambda () (lzy/sidebar--block-skip '(:deadline-month))))))
+            (tags "LEVEL>0"
+                  ((org-agenda-overriding-header "Scheduled this week")
+                   (org-tags-match-list-sublevels t)
+                   (org-agenda-sorting-strategy '(category-keep))
+                   (org-agenda-prefix-format '((tags . "%(lzy/sidebar-prefix)")))
+                   (org-agenda-skip-function
+                    (lambda () (lzy/sidebar--block-skip '(:sched-week))))))
+            (tags "LEVEL>0"
+                  ((org-agenda-overriding-header "Scheduled this month")
+                   (org-tags-match-list-sublevels t)
+                   (org-agenda-sorting-strategy '(category-keep))
+                   (org-agenda-prefix-format '((tags . "%(lzy/sidebar-prefix)")))
+                   (org-agenda-skip-function
+                    (lambda () (lzy/sidebar--block-skip '(:sched-month))))))
+            (tags "LEVEL>0"
+                  ((org-agenda-overriding-header
+                    "Deadline/Scheduled in next 3 months")
+                   (org-tags-match-list-sublevels t)
+                   (org-agenda-sorting-strategy '(category-keep))
+                   (org-agenda-prefix-format '((tags . "%(lzy/sidebar-prefix)")))
+                   (org-agenda-skip-function
+                    (lambda () (lzy/sidebar--block-skip '(:next-3mo))))))
+            (tags "LEVEL>0"
+                  ((org-agenda-overriding-header "Far future")
+                   (org-tags-match-list-sublevels t)
+                   (org-agenda-sorting-strategy '(category-keep))
+                   (org-agenda-prefix-format '((tags . "%(lzy/sidebar-prefix)")))
+                   (org-agenda-skip-function
+                    (lambda () (lzy/sidebar--block-skip '(:far-future))))))
+            (tags "LEVEL>0"
+                  ((org-agenda-overriding-header "Hold")
+                   (org-tags-match-list-sublevels t)
+                   (org-agenda-sorting-strategy '(category-keep))
+                   (org-agenda-prefix-format '((tags . "%(lzy/sidebar-prefix)")))
+                   (org-agenda-skip-function
+                    (lambda () (lzy/sidebar--block-skip '(:hold))))))))))
+  (org-agenda nil "i"))
+
+(ert-deftest e2e-fixtures-land-in-expected-sections ()
+  (let ((tmp (t/e2e-make-fixture-file)))
+    (unwind-protect
+        (progn
+          (t/e2e-run-agenda tmp)
+          (with-current-buffer (get-buffer org-agenda-buffer-name)
+            ;; Each (SECTION HEADING LABEL-SUBSTR) tuple: heading must appear
+            ;; under section, and (if non-nil) line must contain label-substr.
+            (dolist (case
+                     '(("Refile"               "FIX1-refile-only"     nil)
+                       ("Scheduled today"      "FIX2-today-1430"      "[14:30]")
+                       ("Overdue"              "FIX3-overdue-deadline" "[d]")
+                       ("Overdue"              "FIX4-overdue-sched"   "[s]")
+                       ("Todos"                "FIX5-todos-no-dates"  nil)
+                       ("Deadline this week"   "FIX6-deadline-week"   "[3d]")
+                       ("Deadline this month"  "FIX7-deadline-month"  "[15d]")
+                       ("Scheduled this week"  "FIX8-sched-week"      "[3d]")
+                       ("Scheduled this month" "FIX9-sched-month"     "[15d]")
+                       ("Deadline/Scheduled in next 3 months"
+                        "FIX10-next-3mo" nil)
+                       ("Far future"           "FIX11-far-future"     nil)
+                       ("Hold"                 "FIX12-hold"           nil)))
+              (let* ((section (nth 0 case))
+                     (heading (nth 1 case))
+                     (lbl     (nth 2 case))
+                     (line    (t/e2e-agenda-text-in-section section heading)))
+                (should line)
+                (when lbl
+                  (should (string-match-p (regexp-quote lbl) line)))))
+            ;; DONE must not appear at all.
+            (should-not (save-excursion
+                          (goto-char (point-min))
+                          (re-search-forward "FIX13-done-must-not-appear"
+                                             nil t)))))
+      (delete-file tmp))))
+
+(provide 'test-sidebar-e2e)
