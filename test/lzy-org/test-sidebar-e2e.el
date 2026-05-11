@@ -423,6 +423,22 @@ properties so `org-get-at-bol' (used by every agenda command) finds
             (should (markerp (get-text-property (point) 'org-marker)))))
       (delete-file tmp))))
 
+(ert-deftest e2e-grouped-indent-does-not-inherit-display ()
+  "The inserted 2-space indent must not inherit the `display' property
+from the leaf content. Otherwise org-indent's virtual-character display
+would replace the indent visually -- producing spurious characters
+(e.g. an extra \"T\") at the start of grouped leaf lines."
+  (let ((tmp (t/e2e-make-grouped-fixture-file)))
+    (unwind-protect
+        (progn
+          (t/e2e-run-agenda tmp)
+          (with-current-buffer (get-buffer lzy/org-todo-sidebar-buffer-name)
+            (goto-char (point-min))
+            (should (re-search-forward "Alpha-1" nil t))
+            (forward-line 0)
+            (should-not (get-text-property (point) 'display))))
+      (delete-file tmp))))
+
 (ert-deftest e2e-no-duplicate-path-headers-across-sections ()
   "The grouping pass must process each section independently. Inserts in
 one section must not corrupt the bounds of subsequent sections (a bug

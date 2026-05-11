@@ -170,6 +170,23 @@ or nil if M is at depth 1."
         (when (org-up-heading-safe)
           (point-marker))))))
 
+(defun lzy/sidebar--indent-inherit-props ()
+  "Text properties at point with `display' filtered out.
+Used to propertize inserted indent characters so they carry the agenda
+line's `org-marker'/`org-hd-marker'/face/etc., but do NOT inherit the
+`display' override that org-indent puts on leaf content characters
+(otherwise the inserted space would render as a virtual character
+instead of as a plain space)."
+  (let ((plist (text-properties-at (point)))
+        result)
+    (while plist
+      (let ((key (car plist))
+            (val (cadr plist)))
+        (unless (eq key 'display)
+          (setq result (cons val (cons key result)))))
+      (setq plist (cddr plist)))
+    (nreverse result)))
+
 (defun lzy/sidebar--rewrite-section-grouping (body-start body-end)
   "Within BODY-START..BODY-END, group consecutive leaf lines sharing an
 ancestor path under a single path-header line. Leaf lines under a
@@ -199,7 +216,8 @@ header get a 2-space indent prepended; depth-1 leaves are left flush."
               ;; Indent inherits the leaf's text properties so org-agenda's
               ;; `org-get-at-bol' finds `org-marker' / `org-hd-marker' for
               ;; agenda commands invoked on grouped leaves.
-              (insert (apply #'propertize "  " (text-properties-at (point))))
+              (insert (apply #'propertize "  "
+                             (lzy/sidebar--indent-inherit-props)))
               (forward-line 0)
               (insert (propertize header-text
                                   'face 'lzy/sidebar-path-face
