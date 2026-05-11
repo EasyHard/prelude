@@ -39,6 +39,7 @@
 ;;; Code:
 
 (require 'org)
+(require 'org-clock)
 (require 'json)
 
 ;; eat is a pure-elisp terminal emulator — no native module, no
@@ -73,8 +74,8 @@ this value after `lzy-org-agent' has loaded has no effect until restart."
   `((claude
      :binary "claude"
      :pre-fill-id t
-     :launch-fresh ("--session-id" :id)
-     :launch-resume ("--resume" :id)
+     :launch-fresh ("--session-id" :id "--dangerously-skip-permissions")
+     :launch-resume ("--resume" :id "--dangerously-skip-permissions")
      :post-launch nil
      :ensure-hooks lzy/org-agent--ensure-claude-hooks
      :status-watcher t
@@ -354,7 +355,32 @@ If AGENT_CWD is unset, `default-directory' is used."
             (select-window dest)))
         (lzy/org-agent--launch plist)
         (when (window-live-p dest)
-          (select-window dest)))))))
+          (select-window dest)))))
+    ;; Clock in on the :AGENT: heading without changing its TODO state.
+    ;; Done after launch/pop so any user-visible failure surfaces first,
+    ;; but clock-in itself must not break agent open.
+    (condition-case err
+        (let ((marker (plist-get plist :marker))
+              (org-clock-in-switch-to-state nil)
+              (org-clock-out-switch-to-state nil))
+          (when (and (markerp marker) (marker-buffer marker)
+                     ;; Skip if the same heading is already the running clock —
+                     ;; some Org versions prompt on "clock in again", which
+                     ;; would block repeated agent re-open from the sidebar.
+                     (not (and (org-clocking-p)
+                               (markerp org-clock-marker)
+                               (eq (marker-buffer org-clock-marker)
+                                   (marker-buffer marker))
+                               (let ((hd (org-with-point-at marker
+                                           (org-back-to-heading t)
+                                           (point))))
+                                 (org-with-point-at org-clock-marker
+                                   (org-back-to-heading t)
+                                   (= (point) hd))))))
+            (org-with-point-at marker
+              (org-clock-in))))
+      (error (message "lzy/org-agent-open: clock-in failed: %s"
+                      (error-message-string err))))))
 
 ;;;###autoload
 (defun lzy/org-agent-kill ()
@@ -430,13 +456,52 @@ file does not retrigger `--apply-state'."
   (require 'org-id)
   (org-id-uuid))
 
+(defun lzy/org-agent--inherit-from-anchor (property)
+  "Walk up the outline from `lzy/--agenda-capture-anchor' and return the
+first non-nil value of PROPERTY (without org's own inheritance), or nil
+if no ancestor (including the anchor heading itself) sets it. Returns
+nil when the anchor is unset, dead, or no longer on a heading."
+  (let ((anchor (bound-and-true-p lzy/--agenda-capture-anchor)))
+    (when (and anchor
+               (markerp anchor)
+               (marker-buffer anchor)
+               (buffer-live-p (marker-buffer anchor)))
+      (org-with-point-at anchor
+        (when (org-at-heading-p)
+          (let ((found nil)
+                (keep-going t))
+            (while keep-going
+              (let ((val (org-entry-get (point) property nil)))
+                (when (and val (not (string-empty-p val)))
+                  (setq found val)
+                  (setq keep-going nil)))
+              (when keep-going
+                (unless (org-up-heading-safe)
+                  (setq keep-going nil))))
+            found))))))
+
 (defun lzy/org-agent--capture-template-string ()
   "Return the org-capture template body string with ${TYPE}/${UUID}/${CWD}
 slots filled in based on user prompts. Called as a function-form template
-in `org-capture-templates'."
-  (let* ((type (completing-read "Agent type: " '("claude" "codex") nil t "claude"))
+in `org-capture-templates'.
+
+When invoked through the sidebar/agenda capture flow (i.e.
+`lzy/--agenda-capture-anchor' points at a live org heading), inherit
+defaults for AGENT_TYPE and AGENT_CWD by walking up from the anchor
+heading: the first non-nil value found along the parent chain becomes
+the prompt's default. Otherwise fall back to the previous defaults."
+  (let* ((inherited-type (lzy/org-agent--inherit-from-anchor "AGENT_TYPE"))
+         (inherited-cwd (lzy/org-agent--inherit-from-anchor "AGENT_CWD"))
+         (type-default (if (member inherited-type '("claude" "codex"))
+                           inherited-type
+                         "claude"))
+         (type (completing-read "Agent type: " '("claude" "codex") nil t type-default))
          (uuid (if (string= type "claude") (lzy/org-agent--capture-uuid) ""))
-         (cwd (read-directory-name "Working directory: " default-directory))
+         (cwd-initial (or (and inherited-cwd
+                               (file-name-as-directory
+                                (expand-file-name inherited-cwd)))
+                          default-directory))
+         (cwd (read-directory-name "Working directory: " cwd-initial))
          (cwd-clean (directory-file-name (expand-file-name cwd))))
     (format "* AGNT %%? :AGENT:
 :PROPERTIES:

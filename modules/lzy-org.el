@@ -31,6 +31,7 @@
 ;;; Code:
 
 (require 'org)
+(require 'org-clock)
 (require 'org-habit)
 
 ;;;;;;;; Run the following to setup in maxos
@@ -553,6 +554,60 @@ keyword (or nil) and TAGS is the inherited tag list."
 (defvar lzy/org-todo-sidebar-width 60
   "Width in columns of the ORG Todo sidebar window.")
 
+(defun lzy/org-todo-sidebar--block-empty-p (body-start body-end)
+  "Non-nil if region BODY-START..BODY-END contains only separators/blanks."
+  (save-excursion
+    (goto-char body-start)
+    (let ((empty t))
+      (while (and empty (< (point) body-end))
+        (let ((line (buffer-substring-no-properties
+                     (line-beginning-position) (line-end-position))))
+          (unless (string-match-p "\\`[[:space:]=]*\\'" line)
+            (setq empty nil)))
+        (forward-line 1))
+      empty)))
+
+(defun lzy/org-todo-sidebar--hide-empty-blocks ()
+  "In the sidebar, drop the Refile/Hold headers when their block is empty.
+Runs from `org-agenda-finalize-hook'. The Todos block is never touched."
+  (when (equal (buffer-name) lzy/org-todo-sidebar-buffer-name)
+    (let ((inhibit-read-only t)
+          (targets '("Refile" "Hold"))
+          headers)
+      (save-excursion
+        (goto-char (point-min))
+        (while (not (eobp))
+          (when (get-text-property (point) 'org-agenda-structural-header)
+            (push (point) headers))
+          (forward-line 1))
+        (push (point-max) headers)
+        (setq headers (nreverse headers))
+        (let (pairs)
+          (let ((hs headers))
+            (while (cdr hs)
+              ;; Pushed in forward order so `pairs' ends up back-to-front,
+              ;; which means deletions don't shift earlier block positions.
+              (push (cons (car hs) (cadr hs)) pairs)
+              (setq hs (cdr hs))))
+          (dolist (blk pairs)
+            (let* ((hdr-start (car blk))
+                   (next-start (cdr blk))
+                   (body-start (save-excursion
+                                 (goto-char hdr-start)
+                                 (line-beginning-position 2)))
+                   (header-text (string-trim
+                                 (buffer-substring-no-properties
+                                  hdr-start
+                                  (save-excursion
+                                    (goto-char hdr-start)
+                                    (line-end-position))))))
+              (when (and (member header-text targets)
+                         (lzy/org-todo-sidebar--block-empty-p
+                          body-start next-start))
+                (delete-region hdr-start next-start)))))))))
+
+(add-hook 'org-agenda-finalize-hook #'lzy/org-todo-sidebar--hide-empty-blocks)
+
 (defvar lzy/org-todo-sidebar-mode-map (make-sparse-keymap)
   "Keymap for `lzy/org-todo-sidebar-mode'.
 Add more hotkeys here for controlling the ORG Todo sidebar.")
@@ -575,28 +630,75 @@ Add more hotkeys here for controlling the ORG Todo sidebar.")
   (let ((buf (get-buffer lzy/org-todo-sidebar-buffer-name)))
     (and buf (get-buffer-window buf))))
 
+(defun lzy/org-todo-sidebar--marker-at-line ()
+  "Return the `org-hd-marker' / `org-marker' for the agenda line at point."
+  (or (org-get-at-bol 'org-marker)
+      (org-get-at-bol 'org-hd-marker)))
+
+(defun lzy/org-todo-sidebar--find-marker-line (anchor)
+  "Scan current buffer for an agenda line whose marker resolves to ANCHOR.
+Returns BOL position of that line, or nil. Compares by underlying
+buffer + heading position (markers may be different objects after a
+rebuild)."
+  (when (and anchor (markerp anchor) (marker-buffer anchor))
+    (let ((target-buf (marker-buffer anchor))
+          (target-pos (marker-position anchor))
+          found)
+      (save-excursion
+        (goto-char (point-min))
+        (while (and (not found) (not (eobp)))
+          (let ((m (lzy/org-todo-sidebar--marker-at-line)))
+            (when (and m (markerp m)
+                       (eq (marker-buffer m) target-buf)
+                       (= (marker-position m) target-pos))
+              (setq found (line-beginning-position))))
+          (forward-line 1)))
+      found)))
+
 (defun lzy/org-todo-sidebar-refresh ()
-  "Rebuild the sidebar agenda, preserving point and scroll position.
-No-op if the sidebar buffer doesn't exist."
+  "Rebuild the sidebar agenda, anchoring cursor on the underlying
+heading marker so it survives both `org-agenda-redo-all' and the
+empty-section finalize-hook deletions. No-op if the buffer doesn't exist."
   (interactive)
   (when-let ((buf (get-buffer lzy/org-todo-sidebar-buffer-name)))
     (let* ((win (get-buffer-window buf))
-           (wp  (and win (window-point win)))
-           (ws  (and win (window-start win))))
+           (anchor (and win
+                        (with-current-buffer buf
+                          (save-excursion
+                            (goto-char (window-point win))
+                            (lzy/org-todo-sidebar--marker-at-line))))))
       (save-selected-window
         (when win (select-window win))
         (with-current-buffer buf
-          (org-agenda-redo-all)))
-      (when (window-live-p win)
-        (when wp (set-window-point win wp))
-        (when ws (set-window-start win ws))))))
+          (org-agenda-redo-all)
+          (when anchor
+            (when-let ((pos (lzy/org-todo-sidebar--find-marker-line anchor)))
+              (goto-char pos)
+              (when win (set-window-point win pos)))))))))
+
+(defvar lzy/--suppress-sidebar-refresh nil
+  "When non-nil, `lzy/org-todo-sidebar--refresh-on-save' is a no-op.
+Set transiently around org-clock-in / org-clock-out via `:around'
+advice: the save triggered by `org-save-all-org-buffers' inside the
+clock hook chain otherwise rebuilds the sidebar mid-operation and
+trashes cursor position. The sidebar still refreshes on the next
+unrelated org save or on `lzy/org-todo-sidebar-focus'.")
 
 (defun lzy/org-todo-sidebar--refresh-on-save ()
   "Refresh the sidebar after saving any org buffer."
-  (when (derived-mode-p 'org-mode)
+  (when (and (derived-mode-p 'org-mode)
+             (not lzy/--suppress-sidebar-refresh))
     (lzy/org-todo-sidebar-refresh)))
 
 (add-hook 'after-save-hook #'lzy/org-todo-sidebar--refresh-on-save)
+
+(define-advice org-clock-in (:around (orig &rest args) lzy/suppress-sidebar-refresh)
+  (let ((lzy/--suppress-sidebar-refresh t))
+    (apply orig args)))
+
+(define-advice org-clock-out (:around (orig &rest args) lzy/suppress-sidebar-refresh)
+  (let ((lzy/--suppress-sidebar-refresh t))
+    (apply orig args)))
 
 (defun lzy/org-todo-sidebar-show ()
   "Open the `i' agenda view in a persistent left-side window.
@@ -630,6 +732,23 @@ point inside the agenda buffer across hide/show cycles."
   (when-let ((win (lzy/org-todo-sidebar--window)))
     (delete-window win)))
 
+(defun lzy/org-todo-sidebar--clock-out-if-agent ()
+  "If the running org-clock is on an :AGENT: heading, clock out.
+No-op when no clock is running or the clocked task is not an
+:AGENT: heading. Suppresses TODO-state changes on clock-out."
+  (when (and (fboundp 'org-clocking-p) (org-clocking-p)
+             (markerp org-clock-marker)
+             (marker-buffer org-clock-marker))
+    (let ((agent-p (ignore-errors
+                     (org-with-point-at org-clock-marker
+                       (member "AGENT" (org-get-tags nil t))))))
+      (when agent-p
+        (let ((org-clock-out-switch-to-state nil))
+          (condition-case err
+              (org-clock-out)
+            (error (message "lzy/org-todo-sidebar-focus: clock-out failed: %s"
+                            (error-message-string err)))))))))
+
 (defun lzy/org-todo-sidebar-focus ()
   "Move into the ORG Todo sidebar, opening it if needed.
 If cursor is already in the sidebar, jump back to the previously
@@ -643,8 +762,10 @@ the agenda first."
       (let ((other (get-mru-window nil nil t)))
         (when other (select-window other))))
      (win
+      (lzy/org-todo-sidebar--clock-out-if-agent)
       (select-window win))
      (t
+      (lzy/org-todo-sidebar--clock-out-if-agent)
       (lzy/org-todo-sidebar-show)
       (when-let ((w (lzy/org-todo-sidebar--window)))
         (select-window w))))))
@@ -691,11 +812,24 @@ the agenda first."
     ("n" "Note" entry
      (function lzy/--agenda-capture-target)
      "* %?"
-     :empty-lines 0))
+     :empty-lines 0)
+    ("c" "Coding agent" entry
+     (function lzy/--agenda-capture-target)
+     (function lzy/org-agent--capture-template-string)
+     :empty-lines 1))
   "Capture templates used by the agenda-relative capture commands.
 Each template should target `lzy/--agenda-capture-target' so the
 new entry is anchored to the agenda item at point. Add or replace
 templates here -- the regular `org-capture-templates' is unaffected.")
+
+(defun lzy/--agenda-capture--clear-anchor ()
+  "Clear the agenda-capture anchor after capture finalize/abort.
+Self-removing one-shot for `org-capture-after-finalize-hook' so a stale
+anchor never leaks into a subsequent regular `C-c c c' capture."
+  (setq lzy/--agenda-capture-anchor nil
+        lzy/--agenda-capture-relation nil)
+  (remove-hook 'org-capture-after-finalize-hook
+               #'lzy/--agenda-capture--clear-anchor))
 
 (defun lzy/--agenda-capture (relation)
   "Run `org-capture' against `lzy/agenda-capture-templates'.
@@ -705,6 +839,8 @@ RELATION is \\='sibling or \\='child."
     (unless marker (user-error "No agenda item at point"))
     (setq lzy/--agenda-capture-anchor marker
           lzy/--agenda-capture-relation relation)
+    (add-hook 'org-capture-after-finalize-hook
+              #'lzy/--agenda-capture--clear-anchor)
     (let ((org-capture-templates lzy/agenda-capture-templates))
       (org-capture))))
 
@@ -712,6 +848,48 @@ RELATION is \\='sibling or \\='child."
   "Capture as a sibling of the agenda item at point (full template picker)."
   (interactive)
   (lzy/--agenda-capture 'sibling))
+
+(defun lzy/--org-agenda-agent-line-positions ()
+  "Return a list of BOL positions for agenda lines whose heading is :AGENT:.
+Order is ascending by buffer position."
+  (let (positions)
+    (save-excursion
+      (goto-char (point-min))
+      (while (not (eobp))
+        (let ((marker (or (org-get-at-bol 'org-marker)
+                          (org-get-at-bol 'org-hd-marker))))
+          (when (and marker
+                     (org-with-point-at marker
+                       (member "AGENT" (org-get-tags nil t))))
+            (push (line-beginning-position) positions)))
+        (forward-line 1)))
+    (nreverse positions)))
+
+(defun lzy/org-agenda-next-agent ()
+  "Move point to the next agenda line whose heading is tagged :AGENT:.
+Wraps around at the bottom. Signals a `user-error' if there are no
+:AGENT: items in the current view."
+  (interactive)
+  (let ((positions (lzy/--org-agenda-agent-line-positions)))
+    (unless positions
+      (user-error "No :AGENT: items in this view"))
+    (let* ((cur (line-beginning-position))
+           (next (or (seq-find (lambda (p) (> p cur)) positions)
+                     (car positions))))
+      (goto-char next))))
+
+(defun lzy/org-agenda-prev-agent ()
+  "Move point to the previous agenda line whose heading is tagged :AGENT:.
+Wraps around at the top. Signals a `user-error' if there are no
+:AGENT: items in the current view."
+  (interactive)
+  (let ((positions (lzy/--org-agenda-agent-line-positions)))
+    (unless positions
+      (user-error "No :AGENT: items in this view"))
+    (let* ((cur (line-beginning-position))
+           (prev (or (seq-find (lambda (p) (< p cur)) (reverse positions))
+                     (car (last positions)))))
+      (goto-char prev))))
 
 (defun lzy/org-agenda-capture-child ()
   "Capture as the last child of the agenda item at point (full template picker)."
@@ -731,6 +909,8 @@ RELATION is \\='sibling or \\='child."
 ;; capture behind the chord.
 (define-key lzy/org-agenda-extras-map (kbd "k")   #'org-agenda-kill)
 (define-key lzy/org-agenda-extras-map (kbd "C-k") #'org-agenda-capture)
+(define-key lzy/org-agenda-extras-map (kbd "M-n") #'lzy/org-agenda-next-agent)
+(define-key lzy/org-agenda-extras-map (kbd "M-p") #'lzy/org-agenda-prev-agent)
 
 
 (defun lzy/org-agenda--switch-to-file (marker)
@@ -2425,15 +2605,11 @@ Late deadlines first, then scheduled, then non-late deadlines"
 
 
 (defun bh/mark-next-parent-tasks-todo ()
-  "Visit each parent task and change NEXT states to TODO"
-  (let ((mystate (or (and (fboundp 'org-state)
-                          state)
-                     (nth 2 (org-heading-components)))))
-    (when mystate
-      (save-excursion
-        (while (org-up-heading-safe)
-          (when (member (nth 2 (org-heading-components)) (list "NEXT"))
-            (org-todo "TODO")))))))
+  "No-op. Was: walk parents and flip NEXT to TODO on clock-in / state
+change. Disabled because `org-todo' on parents mutates agenda buffers
+that reference them, repositioning point and trashing sidebar cursor
+state during clock-in."
+  nil)
 
 
 (defun add-clock-as-scheduled ()

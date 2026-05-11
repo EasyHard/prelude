@@ -15,7 +15,13 @@
 (defun notify-sketchybar-org-clock-in ()
   "Notify sketchybar when clocking into an org task."
   (when (executable-find "sketchybar")
-    (let* ((headline (org-get-heading t t t t))
+    ;; `org-clock-in' may leave point in the LOGBOOK drawer it just wrote;
+    ;; from there `org-get-heading' returns nil, which crashes `concat'.
+    ;; Walk back to the heading first.
+    (let* ((headline (or (save-excursion
+                           (ignore-errors (org-back-to-heading t))
+                           (org-get-heading t t t t))
+                         ""))
            (starttime (format-time-string "%Y-%m-%d %H:%M" (current-time))))
       (message "notify-sketchybar-org-clock-in")
       (start-process "sketchybar-org-notify" nil
