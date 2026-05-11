@@ -144,6 +144,7 @@
 (setq org-priority-get-priority-function #'my/org-inherited-priority)
 
 (require 'lzy-org-agenda)
+(require 'lzy-org-sidebar)
 
 ;;;;;;;;;;;;;; icalendar configuration ;;;;;;;;;;;
 (setq org-icalendar-categories '(category))
@@ -462,10 +463,6 @@
 ;; Two views to compare for showing sub-TODOs under their parents.
 ;; `C-c a i' -> tags view that keeps non-TODO parents as context items.
 ;; `C-c a p' -> org-super-agenda grouped by parent heading.
-(defun lzy/agenda-level-indent ()
-  "Return 2 spaces per outline level, used in `org-agenda-prefix-format'."
-  (make-string (* 2 (1- (or (org-current-level) 1))) ?\s))
-
 (defun lzy/active-todo-p (kw _tags)
   "Predicate: KW is an active (not-done) TODO keyword."
   (and kw (not (member kw org-done-keywords))))
@@ -493,55 +490,109 @@ keyword (or nil) and TAGS is the inherited tag list."
               found))))
     (if (or matches-self matches-descendant) nil subtree-end)))
 
+(defun lzy/sidebar--block-skip (keyset)
+  "Skip-function used by every sidebar block. Sets the dynvars KEYSET and
+TODAY globally for the agenda redo pass so `lzy/sidebar-prefix' can read
+them."
+  (setq lzy/sidebar--current-keyset keyset
+        lzy/sidebar--current-today  (time-to-days nil))
+  (lzy/keep-todo-or-ancestor-for-section keyset lzy/sidebar--current-today))
+
 (setq org-agenda-custom-commands
       '(("A" "Coding agents"
          ((tags "AGENT/-DONE"
                 ((org-agenda-overriding-header "Coding agent sessions")
                  (org-agenda-prefix-format
                   '((tags . " %i %-30:c %-7s ")))))))
-        ("i" "TODOs split into Refile, Todos, Hold sections"
+        ("i" "TODO sidebar with 11 sections"
          ((tags "LEVEL>0"
-                ((org-agenda-skip-function
-                  (lambda ()
-                    (lzy/keep-todo-or-ancestor
-                     (lambda (kw tags)
-                       (and (lzy/active-todo-p kw tags)
-                            (member "REFILE" tags)
-                            (not (equal kw "HOLD")))))))
+                ((org-agenda-overriding-header "Refile")
                  (org-tags-match-list-sublevels t)
                  (org-agenda-sorting-strategy '(category-keep))
-                 (org-agenda-prefix-format
-                  '((tags . "%(lzy/agenda-level-indent)%i ")))
-                 (org-agenda-overriding-header "Refile")))
+                 (org-agenda-prefix-format '((tags . "%(lzy/sidebar-prefix)")))
+                 (org-agenda-skip-function
+                  (lambda () (lzy/sidebar--block-skip '(:refile))))))
           (tags "LEVEL>0"
-                ((org-agenda-skip-function
-                  (lambda ()
-                    (lzy/keep-todo-or-ancestor
-                     (lambda (kw tags)
-                       (and (lzy/active-todo-p kw tags)
-                            (not (member "REFILE" tags))
-                            (not (equal kw "HOLD")))))))
+                ((org-agenda-overriding-header "Scheduled today")
                  (org-tags-match-list-sublevels t)
                  (org-agenda-sorting-strategy '(category-keep))
-                 (org-agenda-prefix-format
-                  '((tags . "%(lzy/agenda-level-indent)%i ")))
-                 (org-agenda-overriding-header "Todos")))
+                 (org-agenda-prefix-format '((tags . "%(lzy/sidebar-prefix)")))
+                 (org-agenda-skip-function
+                  (lambda () (lzy/sidebar--block-skip '(:today))))))
           (tags "LEVEL>0"
-                ((org-agenda-skip-function
-                  (lambda ()
-                    (lzy/keep-todo-or-ancestor
-                     (lambda (kw _tags)
-                       (equal kw "HOLD")))))
+                ((org-agenda-overriding-header "Overdue")
                  (org-tags-match-list-sublevels t)
                  (org-agenda-sorting-strategy '(category-keep))
-                 (org-agenda-prefix-format
-                  '((tags . "%(lzy/agenda-level-indent)%i ")))
-                 (org-agenda-overriding-header "Hold")))))
+                 (org-agenda-prefix-format '((tags . "%(lzy/sidebar-prefix)")))
+                 (org-agenda-skip-function
+                  (lambda ()
+                    (lzy/sidebar--block-skip '(:overdue-deadline :overdue-sched))))))
+          (tags "LEVEL>0"
+                ((org-agenda-overriding-header "Todos")
+                 (org-tags-match-list-sublevels t)
+                 (org-agenda-sorting-strategy '(category-keep))
+                 (org-agenda-prefix-format '((tags . "%(lzy/sidebar-prefix)")))
+                 (org-agenda-skip-function
+                  (lambda () (lzy/sidebar--block-skip '(:todos))))))
+          (tags "LEVEL>0"
+                ((org-agenda-overriding-header "Deadline this week")
+                 (org-tags-match-list-sublevels t)
+                 (org-agenda-sorting-strategy '(category-keep))
+                 (org-agenda-prefix-format '((tags . "%(lzy/sidebar-prefix)")))
+                 (org-agenda-skip-function
+                  (lambda () (lzy/sidebar--block-skip '(:deadline-week))))))
+          (tags "LEVEL>0"
+                ((org-agenda-overriding-header "Deadline this month")
+                 (org-tags-match-list-sublevels t)
+                 (org-agenda-sorting-strategy '(category-keep))
+                 (org-agenda-prefix-format '((tags . "%(lzy/sidebar-prefix)")))
+                 (org-agenda-skip-function
+                  (lambda () (lzy/sidebar--block-skip '(:deadline-month))))))
+          (tags "LEVEL>0"
+                ((org-agenda-overriding-header "Scheduled this week")
+                 (org-tags-match-list-sublevels t)
+                 (org-agenda-sorting-strategy '(category-keep))
+                 (org-agenda-prefix-format '((tags . "%(lzy/sidebar-prefix)")))
+                 (org-agenda-skip-function
+                  (lambda () (lzy/sidebar--block-skip '(:sched-week))))))
+          (tags "LEVEL>0"
+                ((org-agenda-overriding-header "Scheduled this month")
+                 (org-tags-match-list-sublevels t)
+                 (org-agenda-sorting-strategy '(category-keep))
+                 (org-agenda-prefix-format '((tags . "%(lzy/sidebar-prefix)")))
+                 (org-agenda-skip-function
+                  (lambda () (lzy/sidebar--block-skip '(:sched-month))))))
+          (tags "LEVEL>0"
+                ((org-agenda-overriding-header "Deadline/Scheduled in next 3 months")
+                 (org-tags-match-list-sublevels t)
+                 (org-agenda-sorting-strategy '(category-keep))
+                 (org-agenda-prefix-format '((tags . "%(lzy/sidebar-prefix)")))
+                 (org-agenda-skip-function
+                  (lambda () (lzy/sidebar--block-skip '(:next-3mo))))))
+          (tags "LEVEL>0"
+                ((org-agenda-overriding-header "Far future")
+                 (org-tags-match-list-sublevels t)
+                 (org-agenda-sorting-strategy '(category-keep))
+                 (org-agenda-prefix-format '((tags . "%(lzy/sidebar-prefix)")))
+                 (org-agenda-skip-function
+                  (lambda () (lzy/sidebar--block-skip '(:far-future))))))
+          (tags "LEVEL>0"
+                ((org-agenda-overriding-header "Hold")
+                 (org-tags-match-list-sublevels t)
+                 (org-agenda-sorting-strategy '(category-keep))
+                 (org-agenda-prefix-format '((tags . "%(lzy/sidebar-prefix)")))
+                 (org-agenda-skip-function
+                  (lambda () (lzy/sidebar--block-skip '(:hold))))))))
         ("p" "TODOs grouped by full outline path (super-agenda)"
          alltodo ""
          ((org-super-agenda-groups '((:auto-outline-path t)))
           (org-agenda-prefix-format '((todo . "    %i ")))
           (org-agenda-overriding-header "TODOs grouped by outline path")))))
+
+(add-hook 'org-agenda-finalize-hook
+          (lambda ()
+            (setq lzy/sidebar--current-keyset nil
+                  lzy/sidebar--current-today  nil)))
 
 ;; Persistent right-side panel that shows the `i' agenda view.
 ;; The sidebar buffer itself uses standard org-agenda bindings (q, g, RET, ...).
