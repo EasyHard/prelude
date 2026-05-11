@@ -223,10 +223,16 @@ header get a 2-space indent prepended; depth-1 leaves are left flush."
 (defun lzy/org-todo-sidebar--group-by-ancestor-path ()
   "Post-process the sidebar agenda buffer: group leaves by ancestor path.
 Hooked to `org-agenda-finalize-hook' with depth -50 so it runs before
-`--hide-empty-blocks'."
+`--hide-empty-blocks'.
+
+Sections are rewritten back-to-front so that inserts in later sections
+do not invalidate earlier sections' cached integer bounds. (Same trick
+as `--hide-empty-blocks', which deletes blocks back-to-front for the
+same reason.)"
   (when (equal (buffer-name) lzy/org-todo-sidebar-buffer-name)
-    (let ((inhibit-read-only t))
-      (dolist (bounds (lzy/sidebar--section-bounds-list))
+    (let ((inhibit-read-only t)
+          (bounds-list (nreverse (lzy/sidebar--section-bounds-list))))
+      (dolist (bounds bounds-list)
         (let* ((hdr-start (car bounds))
                (next-start (cdr bounds))
                (body-start (save-excursion

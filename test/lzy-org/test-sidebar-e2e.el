@@ -257,25 +257,34 @@ or nil if not present in that section."
 (defun t/e2e-make-grouped-fixture-file ()
   "Write a temp org file exercising the grouped-path rendering.
 Non-TODO project headings act as parents; only the leaf TODOs qualify."
-  (let ((tmp (make-temp-file "sidebar-e2e-grouped-" nil ".org")))
+  (let ((tmp (make-temp-file "sidebar-e2e-grouped-" nil ".org"))
+        (yesterday (format-time-string "%Y-%m-%d"
+                                       (time-subtract nil (days-to-time 1)))))
     (with-temp-file tmp
       (insert
-       (concat
-        ;; Depth-1 leaf -- no path-header, no indent.
-        "* TODO Top-only :REFILE:\n"
-        ;; Two siblings under one non-TODO parent.
-        "* Project Alpha\n"
-        "** TODO Alpha-1 :REFILE:\n"
-        "** TODO Alpha-2 :REFILE:\n"
-        ;; Depth-3 -- two non-TODO ancestors, path-header has two segments.
-        "* Project Beta\n"
-        "** Phase one\n"
-        "*** TODO Beta-1-1 :REFILE:\n"
-        ;; Parent that is itself a qualifying TODO with a qualifying child.
-        ;; Parent shows under its own path (depth-1, no header); child shows
-        ;; under a path that includes the parent's title.
-        "* TODO Gamma :REFILE:\n"
-        "** TODO Gamma-child :REFILE:\n")))
+       (format
+        (concat
+         ;; Depth-1 leaf -- no path-header, no indent.
+         "* TODO Top-only :REFILE:\n"
+         ;; Two siblings under one non-TODO parent.
+         "* Project Alpha\n"
+         "** TODO Alpha-1 :REFILE:\n"
+         "** TODO Alpha-2 :REFILE:\n"
+         ;; Depth-3 -- two non-TODO ancestors, path-header has two segments.
+         "* Project Beta\n"
+         "** Phase one\n"
+         "*** TODO Beta-1-1 :REFILE:\n"
+         ;; Parent that is itself a qualifying TODO with a qualifying child.
+         ;; Parent shows under its own path (depth-1, no header); child shows
+         ;; under a path that includes the parent's title.
+         "* TODO Gamma :REFILE:\n"
+         "** TODO Gamma-child :REFILE:\n"
+         ;; A nested TODO in a DIFFERENT section (Overdue) -- exercises the
+         ;; cross-section path so the grouping pass must handle each section
+         ;; independently without bleeding inserts across sections.
+         "* Project Delta\n"
+         "** TODO Delta-overdue\nDEADLINE: <%s>\n")
+        yesterday)))
     tmp))
 
 (defun t/e2e-section-lines (section-header)
@@ -412,6 +421,43 @@ properties so `org-get-at-bol' (used by every agenda command) finds
             (forward-line 0)
             (should (markerp (get-text-property (point) 'org-hd-marker)))
             (should (markerp (get-text-property (point) 'org-marker)))))
+      (delete-file tmp))))
+
+(ert-deftest e2e-no-duplicate-path-headers-across-sections ()
+  "The grouping pass must process each section independently. Inserts in
+one section must not corrupt the bounds of subsequent sections (a bug
+that produces stacked duplicate path-headers above nested leaves in
+later sections)."
+  (let ((tmp (t/e2e-make-grouped-fixture-file)))
+    (unwind-protect
+        (progn
+          (t/e2e-run-agenda tmp)
+          (with-current-buffer (get-buffer lzy/org-todo-sidebar-buffer-name)
+            (let ((delta-headers 0)
+                  (alpha-headers 0)
+                  (beta-headers 0))
+              (save-excursion
+                (goto-char (point-min))
+                (while (not (eobp))
+                  (when (get-text-property (line-beginning-position)
+                                           'lzy/sidebar-path-header)
+                    (let ((text (string-trim
+                                 (buffer-substring-no-properties
+                                  (line-beginning-position)
+                                  (line-end-position)))))
+                      (cond
+                       ((string-equal text "Project Delta")
+                        (cl-incf delta-headers))
+                       ((string-equal text "Project Alpha")
+                        (cl-incf alpha-headers))
+                       ((string-equal text "Project Beta/Phase one")
+                        (cl-incf beta-headers)))))
+                  (forward-line 1)))
+              ;; Each path-header should appear exactly once -- no
+              ;; cross-section bleeding.
+              (should (= 1 alpha-headers))
+              (should (= 1 beta-headers))
+              (should (= 1 delta-headers)))))
       (delete-file tmp))))
 
 (provide 'test-sidebar-e2e)
