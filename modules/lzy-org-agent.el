@@ -574,18 +574,11 @@ defaults for AGENT_TYPE and AGENT_CWD by walking up from the anchor
 heading: the first non-nil value found along the parent chain becomes
 the prompt's default. Otherwise fall back to the previous defaults."
   (let* ((inherited-type (lzy/org-agent--inherit-from-anchor "AGENT_TYPE"))
-         (inherited-cwd (lzy/org-agent--inherit-from-anchor "AGENT_CWD"))
-         (type-default (if (member inherited-type '("claude" "codex"))
-                           inherited-type
-                         "claude"))
-         (type (completing-read "Agent type: " '("claude" "codex") nil t type-default))
-         (uuid (if (string= type "claude") (lzy/org-agent--capture-uuid) ""))
-         (cwd-initial (or (and inherited-cwd
-                               (file-name-as-directory
-                                (expand-file-name inherited-cwd)))
-                          default-directory))
-         (cwd (read-directory-name "Working directory: " cwd-initial))
-         (cwd-clean (directory-file-name (expand-file-name cwd))))
+         (inherited-cwd  (lzy/org-agent--inherit-from-anchor "AGENT_CWD"))
+         (props (lzy/org-agent--prompt-for-properties inherited-type inherited-cwd))
+         (type  (plist-get props :type))
+         (cwd   (plist-get props :cwd))
+         (uuid  (if (string= type "claude") (lzy/org-agent--capture-uuid) "")))
     (format "* AGNT %%? :AGENT:
 :PROPERTIES:
 :AGENT_TYPE: %s
@@ -593,7 +586,7 @@ the prompt's default. Otherwise fall back to the previous defaults."
 %s:END:
 "
             type
-            cwd-clean
+            cwd
             (if (string= uuid "")
                 ""
               (format ":AGENT_SESSION_ID: %s\n" uuid)))))
