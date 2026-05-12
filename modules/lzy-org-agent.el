@@ -282,10 +282,15 @@ the actual window dimensions for its initial grid sizing."
           (display-buffer buf))
         (let* ((default-directory (file-name-as-directory cwd))
                (sid (plist-get plist :session-id))
+               (marker (plist-get plist :marker))
+               (org-file (and (markerp marker)
+                              (buffer-live-p (marker-buffer marker))
+                              (buffer-file-name (marker-buffer marker))))
                (process-environment
-                (if sid
-                    (cons (concat "AGENT_SESSION_ID=" sid) process-environment)
-                  process-environment)))
+                (append
+                 (and sid (list (concat "AGENT_SESSION_ID=" sid)))
+                 (and org-file (list (concat "AGENT_ORG_FILE=" org-file)))
+                 process-environment)))
           (unless (and (boundp 'eat-terminal) eat-terminal
                        (eat-term-parameter eat-terminal 'eat--process))
             (eat-exec buf buffer-name "/usr/bin/env" nil
