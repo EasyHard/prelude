@@ -60,8 +60,8 @@
 ;;     (setq org-agenda-files org-user-agenda-files)
 ;;   (setq org-agenda-files (list sharedorg-directory "~/org" zennote-directory)))
 
-(setq org-directory (list sharedorg-directory (expand-file-name "life/" sharedorg-directory )))
-(setq org-agenda-files (list sharedorg-directory (expand-file-name  "life/" sharedorg-directory)))
+;;(setq org-directory (list sharedorg-directory (expand-file-name "life/" sharedorg-directory )))
+;;(setq org-agenda-files (list sharedorg-directory (expand-file-name  "life/" sharedorg-directory)))
 (require 'lzy-org-modern)
 
 (setq org-log-done t)
@@ -474,7 +474,7 @@ them."
                 ((org-agenda-overriding-header "Coding agent sessions")
                  (org-agenda-prefix-format
                   '((tags . " %i %-30:c %-7s ")))))))
-        ("i" "TODO sidebar with 11 sections"
+        ("i" "TODO sidebar with 12 sections"
          ((tags "LEVEL>0"
                 ((org-agenda-overriding-header "Refile")
                  (org-tags-match-list-sublevels t)
@@ -552,7 +552,21 @@ them."
                  (org-agenda-sorting-strategy '(category-keep))
                  (org-agenda-prefix-format '((tags . "%(lzy/sidebar-prefix)")))
                  (org-agenda-skip-function
-                  (lambda () (lzy/sidebar--block-skip '(:hold))))))))
+                  (lambda () (lzy/sidebar--block-skip '(:hold))))))
+          (tags "LEVEL>0"
+                ((org-agenda-overriding-header "Planning")
+                 (org-tags-match-list-sublevels t)
+                 (org-agenda-sorting-strategy '(category-keep))
+                 (org-agenda-prefix-format '((tags . "%(lzy/sidebar-prefix)")))
+                 (org-agenda-skip-function
+                  (lambda ()
+                    (setq lzy/sidebar--current-keyset
+                          '(:refile :hold :today :overdue-deadline
+                                    :overdue-sched :todos :deadline-week
+                                    :deadline-month :sched-week :sched-month
+                                    :next-3mo :far-future)
+                          lzy/sidebar--current-today (time-to-days nil))
+                    (lzy/keep-plan-tag-tree)))))))
         ("p" "TODOs grouped by full outline path (super-agenda)"
          alltodo ""
          ((org-super-agenda-groups '((:auto-outline-path t)))

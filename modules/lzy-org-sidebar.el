@@ -65,10 +65,6 @@ subtree (standard agenda skip-function contract)."
                     found)))))
         (if (or matches-self matches-descendant) nil subtree-end))))))
 
-(defun lzy/agenda-level-indent ()
-  "Return 2 spaces per outline level, used in `org-agenda-prefix-format'."
-  (make-string (* 2 (1- (or (org-current-level) 1))) ?\s))
-
 (defvar lzy/sidebar--current-keyset nil
   "Section keyset for the agenda block currently being rendered.
 Bound dynamically by each block's skip-function and read by
@@ -77,6 +73,49 @@ Bound dynamically by each block's skip-function and read by
 (defvar lzy/sidebar--current-today nil
   "Absolute integer day for today, bound for the duration of one
 agenda-redo pass. Avoids recomputing per line.")
+
+(defun lzy/sidebar--plan-leaf-at-point-p (today)
+  "Non-nil if the heading at point is a Planning leaf: carries the `:PLAN:'
+tag (own or inherited) and classifies into a real sidebar section."
+  (and (member "PLAN" (org-get-tags))
+       (not (eq (lzy/sidebar--classify-at-point today) :none))))
+
+(defun lzy/sidebar--has-plan-leaf-descendant-p (subtree-end today)
+  "Non-nil if any descendant of point (up to SUBTREE-END) is a Planning
+leaf per `lzy/sidebar--plan-leaf-at-point-p'. Skips DONE/CANCELLED
+subtrees wholesale."
+  (save-excursion
+    (forward-line 1)
+    (let (found)
+      (while (and (not found)
+                  (< (point) subtree-end)
+                  (re-search-forward org-heading-regexp subtree-end t))
+        (org-back-to-heading t)
+        (cond
+         ((member (org-get-todo-state) lzy/sidebar--done-kws)
+          (goto-char (org-end-of-subtree t)))
+         ((lzy/sidebar--plan-leaf-at-point-p today)
+          (setq found t))
+         (t (forward-line 1))))
+      found)))
+
+(defun lzy/keep-plan-tag-tree ()
+  "Agenda skip-function for the Planning sidebar section.
+Keeps headings that carry the `:PLAN:' tag (own or inherited) AND
+classify into a real sidebar section, plus any ancestors needed as
+parent-context. DONE/CANCELLED subtrees are skipped wholesale."
+  (let* ((subtree-end (save-excursion (org-end-of-subtree t)))
+         (kw (org-get-todo-state))
+         (today (or lzy/sidebar--current-today (time-to-days nil))))
+    (cond
+     ((member kw lzy/sidebar--done-kws) subtree-end)
+     ((lzy/sidebar--plan-leaf-at-point-p today) nil)
+     ((lzy/sidebar--has-plan-leaf-descendant-p subtree-end today) nil)
+     (t subtree-end))))
+
+(defun lzy/agenda-level-indent ()
+  "Return 2 spaces per outline level, used in `org-agenda-prefix-format'."
+  (make-string (* 2 (1- (or (org-current-level) 1))) ?\s))
 
 (defun lzy/sidebar--qualifying-date (key)
   "Return absolute day for the date that drove classification KEY at point."

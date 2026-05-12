@@ -117,7 +117,7 @@
   (meow-setup)
   (meow-global-mode 1)
 
-
+  (add-hook 'eat-mode-hook (lambda () (meow-mode -1)))
   )
 
 (provide 'lzy-meow)
