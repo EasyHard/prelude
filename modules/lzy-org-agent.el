@@ -280,7 +280,12 @@ the actual window dimensions for its initial grid sizing."
         ;; we don't fight the user's `display-buffer-alist'.
         (unless (get-buffer-window buf t)
           (display-buffer buf))
-        (let ((default-directory (file-name-as-directory cwd)))
+        (let* ((default-directory (file-name-as-directory cwd))
+               (sid (plist-get plist :session-id))
+               (process-environment
+                (if sid
+                    (cons (concat "AGENT_SESSION_ID=" sid) process-environment)
+                  process-environment)))
           (unless (and (boundp 'eat-terminal) eat-terminal
                        (eat-term-parameter eat-terminal 'eat--process))
             (eat-exec buf buffer-name "/usr/bin/env" nil
