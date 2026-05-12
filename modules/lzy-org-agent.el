@@ -522,6 +522,23 @@ by org to the new TODO state during the hook."
   (require 'org-id)
   (org-id-uuid))
 
+(defun lzy/org-agent--prompt-for-properties (&optional type-default cwd-default)
+  "Prompt for AGENT_TYPE and AGENT_CWD; return plist (:type :cwd).
+TYPE-DEFAULT seeds the completing-read default (when `claude' or `codex').
+CWD-DEFAULT seeds the directory prompt; falls back to `default-directory'.
+CWD is normalized via `directory-file-name'+`expand-file-name'."
+  (let* ((td (if (member type-default '("claude" "codex"))
+                 type-default "claude"))
+         (type (completing-read "Agent type: "
+                                '("claude" "codex") nil t td))
+         (cwd-init (or (and cwd-default
+                            (file-name-as-directory
+                             (expand-file-name cwd-default)))
+                       default-directory))
+         (cwd-raw (read-directory-name "Working directory: " cwd-init))
+         (cwd (directory-file-name (expand-file-name cwd-raw))))
+    (list :type type :cwd cwd)))
+
 (defun lzy/org-agent--inherit-from-anchor (property)
   "Walk up the outline from `lzy/--agenda-capture-anchor' and return the
 first non-nil value of PROPERTY (without org's own inheritance), or nil
