@@ -301,6 +301,39 @@ the actual window dimensions for its initial grid sizing."
           (when (fboundp post) (funcall post plist))))
       buf)))
 
+(defun lzy/org-agent--promote-heading ()
+  "Promote the heading at point into an :AGENT: item.
+No-op if the heading already carries the `:AGENT:' tag directly.
+Otherwise: resolve AGENT_TYPE/AGENT_CWD from heading or inherited
+properties, prompt only for what's missing, write them to the
+heading, pre-fill a fresh AGENT_SESSION_ID for claude when absent,
+add the :AGENT: tag, and flip TODO state to AGNT.
+
+Errors if point is not on a heading."
+  (unless (org-at-heading-p)
+    (user-error "Not on a heading"))
+  (unless (member "AGENT" (org-get-tags nil t))
+    (let* ((existing-type (org-entry-get (point) "AGENT_TYPE" t))
+           (existing-cwd  (org-entry-get (point) "AGENT_CWD" t))
+           (props (if (and existing-type existing-cwd)
+                      (list :type existing-type
+                            :cwd (directory-file-name
+                                  (expand-file-name existing-cwd)))
+                    (lzy/org-agent--prompt-for-properties
+                     existing-type existing-cwd)))
+           (type (plist-get props :type))
+           (cwd  (plist-get props :cwd)))
+      (org-entry-put (point) "AGENT_TYPE" type)
+      (org-entry-put (point) "AGENT_CWD"  cwd)
+      (when (and (string= type "claude")
+                 (not (org-entry-get (point) "AGENT_SESSION_ID")))
+        (org-entry-put (point) "AGENT_SESSION_ID"
+                       (lzy/org-agent--capture-uuid)))
+      (org-toggle-tag "AGENT" 'on)
+      (let ((org-after-todo-state-change-hook nil)
+            (org-log-done nil))
+        (org-todo "AGNT")))))
+
 ;;;###autoload
 (defun lzy/org-agent-open ()
   "Open or relaunch the agent for the :AGENT: item at point.
