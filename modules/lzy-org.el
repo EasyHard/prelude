@@ -666,6 +666,24 @@ Add more hotkeys here for controlling the ORG Todo sidebar.")
   :lighter " OTS"
   :keymap lzy/org-todo-sidebar-mode-map)
 
+(defvar lzy/org-todo-sidebar-buffer-mode-map (make-sparse-keymap)
+  "Keymap active inside the sidebar buffer itself.
+Distinct from `lzy/org-todo-sidebar-mode-map', which is global and
+controls the sidebar from elsewhere.")
+
+(define-minor-mode lzy/org-todo-sidebar-buffer-mode
+  "Minor mode active in the ORG Todo sidebar agenda buffer."
+  :keymap lzy/org-todo-sidebar-buffer-mode-map)
+
+(defun lzy/org-todo-sidebar--enable-buffer-mode ()
+  "Enable `lzy/org-todo-sidebar-buffer-mode' in the sidebar buffer.
+Hooked on `org-agenda-finalize-hook'; no-op in other agenda buffers."
+  (when (equal (buffer-name) lzy/org-todo-sidebar-buffer-name)
+    (lzy/org-todo-sidebar-buffer-mode 1)))
+
+(add-hook 'org-agenda-finalize-hook
+          #'lzy/org-todo-sidebar--enable-buffer-mode)
+
 (defun lzy/org-todo-sidebar--window ()
   "Return the visible sidebar window, or nil."
   (let ((buf (get-buffer lzy/org-todo-sidebar-buffer-name)))
