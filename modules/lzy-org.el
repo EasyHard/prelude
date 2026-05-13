@@ -385,7 +385,7 @@
 (setq org-refile-target-verify-function 'bh/verify-refile-target)
 
 (prelude-require-package 'org-super-agenda)
-(add-hook 'org-agenda-mode-hook 'org-super-agenda-mode)
+(org-super-agenda-mode 1)
 
 ;; Do not dim blocked tasks
 (setq org-agenda-dim-blocked-tasks nil)
@@ -751,9 +751,14 @@ trashes cursor position. The sidebar still refreshes on the next
 unrelated org save or on `lzy/org-todo-sidebar-focus'.")
 
 (defun lzy/org-todo-sidebar--refresh-on-save ()
-  "Refresh the sidebar after saving any org buffer."
+  "Refresh the sidebar after saving an org-agenda-files buffer.
+Saves of org buffers outside `org-agenda-files' can't change what
+the sidebar shows, so they're skipped to avoid needless rebuilds."
   (when (and (derived-mode-p 'org-mode)
-             (not lzy/--suppress-sidebar-refresh))
+             (not lzy/--suppress-sidebar-refresh)
+             buffer-file-name
+             (member (file-truename buffer-file-name)
+                     (mapcar #'file-truename (org-agenda-files t))))
     (lzy/org-todo-sidebar-refresh)))
 
 (add-hook 'after-save-hook #'lzy/org-todo-sidebar--refresh-on-save)
@@ -768,9 +773,9 @@ unrelated org save or on `lzy/org-todo-sidebar-focus'.")
 
 (defun lzy/org-todo-sidebar-show ()
   "Open the `i' agenda view in a persistent left-side window.
-Does not steal focus. If the sidebar buffer already exists, just
-re-display it instead of regenerating the agenda -- this preserves
-point inside the agenda buffer across hide/show cycles."
+Does not steal focus. If the sidebar buffer already exists, it's
+re-displayed and then refreshed via `lzy/org-todo-sidebar-refresh'
+so the contents are up to date."
   (interactive)
   (save-selected-window
     (let ((display-buffer-alist
@@ -818,10 +823,10 @@ No-op when no clock is running or the clocked task is not an
 (defun lzy/org-todo-sidebar-focus ()
   "Move into the ORG Todo sidebar, opening it if needed.
 If cursor is already in the sidebar, jump back to the previously
-used window while keeping the sidebar visible. Always refreshes
-the agenda first."
+used window while keeping the sidebar visible. Does not force a
+rebuild -- the sidebar refreshes on org-agenda-file saves and when
+`lzy/org-todo-sidebar-show' is called explicitly."
   (interactive)
-  (lzy/org-todo-sidebar-refresh)
   (let ((win (lzy/org-todo-sidebar--window)))
     (cond
      ((and win (eq win (selected-window)))
