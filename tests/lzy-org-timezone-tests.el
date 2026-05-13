@@ -112,4 +112,67 @@
                    '("tomorrow 3pm PT" nil nil)))
     (should (null lzy/org-tz--captured))))
 
+(require 'org)
+
+(defun lzy/org-tz--with-temp-org-buffer (body)
+  "Run BODY inside a fresh org-mode buffer positioned on a TODO entry."
+  (with-temp-buffer
+    (let ((org-startup-folded nil))
+      (org-mode)
+      (insert "* TODO test item\n")
+      (goto-char (point-min))
+      (funcall body))))
+
+(ert-deftest lzy/org-tz--schedule-writes-property-from-token ()
+  (lzy/org-tz--with-temp-org-buffer
+   (lambda ()
+     (let ((lzy/org-tz-feature-enabled t))
+       (org-schedule nil "2026-06-01 09:00 PT")
+       (should (equal (org-entry-get nil "SCHEDULED_TZ") "PT"))))))
+
+(ert-deftest lzy/org-tz--schedule-writes-local-default-when-no-token ()
+  (lzy/org-tz--with-temp-org-buffer
+   (lambda ()
+     (cl-letf (((symbol-function 'lzy/org-tz--local-default-token)
+                (lambda () "PT")))
+       (let ((lzy/org-tz-feature-enabled t))
+         (org-schedule nil "2026-06-01 09:00")
+         (should (equal (org-entry-get nil "SCHEDULED_TZ") "PT")))))))
+
+(ert-deftest lzy/org-tz--deadline-writes-deadline-tz ()
+  (lzy/org-tz--with-temp-org-buffer
+   (lambda ()
+     (let ((lzy/org-tz-feature-enabled t))
+       (org-deadline nil "2026-06-01 09:00 ET")
+       (should (equal (org-entry-get nil "DEADLINE_TZ") "ET"))
+       (should (null (org-entry-get nil "SCHEDULED_TZ")))))))
+
+(ert-deftest lzy/org-tz--schedule-remove-deletes-property ()
+  (lzy/org-tz--with-temp-org-buffer
+   (lambda ()
+     (let ((lzy/org-tz-feature-enabled t))
+       (org-schedule nil "2026-06-01 09:00 PT")
+       (should (equal (org-entry-get nil "SCHEDULED_TZ") "PT"))
+       (cl-letf (((symbol-function 'y-or-n-p) (lambda (&rest _) t)))
+         (org-schedule '(4)))
+       (should (null (org-entry-get nil "SCHEDULED_TZ")))))))
+
+(ert-deftest lzy/org-tz--feature-disabled-skips-property-write ()
+  (lzy/org-tz--with-temp-org-buffer
+   (lambda ()
+     (let ((lzy/org-tz-feature-enabled nil))
+       (org-schedule nil "2026-06-01 09:00 PT")
+       (should (null (org-entry-get nil "SCHEDULED_TZ")))))))
+
+(ert-deftest lzy/org-tz--reschedule-without-token-overwrites-with-default ()
+  (lzy/org-tz--with-temp-org-buffer
+   (lambda ()
+     (cl-letf (((symbol-function 'lzy/org-tz--local-default-token)
+                (lambda () "PT")))
+       (let ((lzy/org-tz-feature-enabled t))
+         (org-schedule nil "2026-06-01 09:00 ET")
+         (should (equal (org-entry-get nil "SCHEDULED_TZ") "ET"))
+         (org-schedule nil "2026-06-02 09:00")
+         (should (equal (org-entry-get nil "SCHEDULED_TZ") "PT")))))))
+
 (provide 'lzy-org-timezone-tests)

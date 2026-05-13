@@ -138,5 +138,45 @@ strip a leading or trailing TZ token off that string and stash it in
 (advice-add 'org-read-date-analyze :filter-args
             #'lzy/org-tz--filter-read-date-args)
 
+(defun lzy/org-tz--property-name (kind)
+  "Property name for KIND, one of \\='schedule or \\='deadline."
+  (pcase kind
+    ('schedule "SCHEDULED_TZ")
+    ('deadline "DEADLINE_TZ")
+    (_ (error "Unknown TZ kind: %S" kind))))
+
+(defun lzy/org-tz--remove-arg-p (arg)
+  "Return non-nil when ARG indicates a remove operation.
+`org-schedule' and `org-deadline' treat a single C-u prefix (i.e. (4)) as
+\"remove the timestamp\"."
+  (equal arg '(4)))
+
+(defun lzy/org-tz--around-schedule-or-deadline (kind orig &rest args)
+  "Common around wrapper.  KIND is \\='schedule or \\='deadline.
+ORIG is the original function symbol; ARGS are the call's arguments."
+  (if (not lzy/org-tz-feature-enabled)
+      (apply orig args)
+    (let ((lzy/org-tz--capture-active t)
+          (lzy/org-tz--captured nil)
+          (prop (lzy/org-tz--property-name kind))
+          (remove-p (lzy/org-tz--remove-arg-p (car args))))
+      (prog1 (apply orig args)
+        (cond
+         (remove-p
+          (org-entry-delete nil prop))
+         (t
+          (org-entry-put nil prop
+                         (or lzy/org-tz--captured
+                             (lzy/org-tz--local-default-token)))))))))
+
+(defun lzy/org-tz--around-schedule (orig &rest args)
+  (apply #'lzy/org-tz--around-schedule-or-deadline 'schedule orig args))
+
+(defun lzy/org-tz--around-deadline (orig &rest args)
+  (apply #'lzy/org-tz--around-schedule-or-deadline 'deadline orig args))
+
+(advice-add 'org-schedule :around #'lzy/org-tz--around-schedule)
+(advice-add 'org-deadline :around #'lzy/org-tz--around-deadline)
+
 (provide 'lzy-org-timezone)
 ;;; lzy-org-timezone.el ends here
