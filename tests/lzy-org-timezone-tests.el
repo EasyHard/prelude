@@ -50,4 +50,11 @@
   (should (equal (lzy/org-tz--strip "appointmentPT")
                  '("appointmentPT" . nil))))
 
+(ert-deftest lzy/org-tz--strip-is-case-sensitive ()
+  "Lowercase token must NOT match. Docstring on lzy/org-tz-alist promises case-sensitive matching."
+  (should (equal (lzy/org-tz--strip "tomorrow 3pm pt")
+                 '("tomorrow 3pm pt" . nil)))
+  (should (equal (lzy/org-tz--strip "tomorrow 3pm Pt")
+                 '("tomorrow 3pm Pt" . nil))))
+
 (provide 'lzy-org-timezone-tests)

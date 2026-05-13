@@ -67,11 +67,13 @@ Built fresh each call so user extensions to `lzy/org-tz-alist' are picked up."
 Recognizes a TZ token at the start or end of STR, separated from the rest by
 whitespace (or anchoring the trimmed string when it stands alone at one end).
 If both ends match, the prefix wins and the suffix is left in place.
+Matching is case-sensitive: `pt' will not match `PT'.
 Surrounding whitespace on the returned CLEAN-STR is trimmed."
   (let* ((trimmed (string-trim str))
          (tok (lzy/org-tz--token-regexp))
          (prefix-re (concat "\\`" tok "\\(?:[ \t]+\\|\\'\\)"))
-         (suffix-re (concat "\\(?:[ \t]+\\|\\`\\)" tok "\\'")))
+         (suffix-re (concat "\\(?:[ \t]+\\|\\`\\)" tok "\\'"))
+         (case-fold-search nil))
     (cond
      ((string-match prefix-re trimmed)
       (cons (string-trim (substring trimmed (match-end 0)))
