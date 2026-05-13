@@ -1,6 +1,7 @@
 ;;; lzy-org-timezone-tests.el -*- lexical-binding: t -*-
 
 (require 'ert)
+(require 'cl-lib)
 (require 'lzy-org-timezone)
 
 (ert-deftest lzy/org-tz--strip-no-token ()
@@ -56,5 +57,32 @@
                  '("tomorrow 3pm pt" . nil)))
   (should (equal (lzy/org-tz--strip "tomorrow 3pm Pt")
                  '("tomorrow 3pm Pt" . nil))))
+
+(ert-deftest lzy/org-tz--local-default-token-prefers-short-form ()
+  "When system TZ matches an entry in the preference list, return the short form."
+  (cl-letf (((symbol-function 'current-time-zone)
+             (lambda (&optional _time _zone)
+               '(-25200 "PDT"))))  ; matches PT (LA)
+    (let ((lzy/org-tz-default-preference '("PT" "MT" "CT" "ET"))
+          (lzy/org-tz-alist '(("PT" . "America/Los_Angeles")
+                              ("PDT" . "America/Los_Angeles"))))
+      (should (equal (lzy/org-tz--local-default-token) "PT")))))
+
+(ert-deftest lzy/org-tz--local-default-token-falls-back-to-utc-offset ()
+  "When no preference matches, build a UTC+N token from the offset."
+  (cl-letf (((symbol-function 'current-time-zone)
+             (lambda (&optional _time _zone)
+               '(32400 "JST"))))  ; +9, no JST in alist
+    (let ((lzy/org-tz-default-preference '("PT" "MT" "CT" "ET"))
+          (lzy/org-tz-alist '(("PT" . "America/Los_Angeles"))))
+      (should (equal (lzy/org-tz--local-default-token) "UTC+9")))))
+
+(ert-deftest lzy/org-tz--local-default-token-negative-offset ()
+  (cl-letf (((symbol-function 'current-time-zone)
+             (lambda (&optional _time _zone)
+               '(-18000 "EST"))))
+    (let ((lzy/org-tz-default-preference nil)
+          (lzy/org-tz-alist nil))
+      (should (equal (lzy/org-tz--local-default-token) "UTC-5")))))
 
 (provide 'lzy-org-timezone-tests)

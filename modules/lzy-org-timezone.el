@@ -83,5 +83,30 @@ Surrounding whitespace on the returned CLEAN-STR is trimmed."
             (string-trim (match-string 0 trimmed))))
      (t (cons trimmed nil)))))
 
+(defun lzy/org-tz--system-canonical ()
+  "Best-effort canonical name for the system local TZ.
+Maps the current `current-time-zone' abbreviation through `lzy/org-tz-alist'."
+  (let ((abbrev (cadr (current-time-zone))))
+    (or (cdr (assoc abbrev lzy/org-tz-alist))
+        abbrev)))
+
+(defun lzy/org-tz--local-default-token ()
+  "Return the preferred short-form token for the system local TZ.
+Falls back to UTC+N (or UTC-N) computed from `current-time-zone' when no
+entry in `lzy/org-tz-default-preference' resolves to the same canonical name."
+  (let* ((canonical (lzy/org-tz--system-canonical))
+         (match (seq-find
+                 (lambda (tok)
+                   (equal (cdr (assoc tok lzy/org-tz-alist)) canonical))
+                 lzy/org-tz-default-preference)))
+    (or match
+        (let* ((offset-seconds (car (current-time-zone)))
+               (hours (/ offset-seconds 3600))
+               (minutes (/ (% (abs offset-seconds) 3600) 60))
+               (sign (if (>= hours 0) "+" "-")))
+          (if (zerop minutes)
+              (format "UTC%s%d" sign (abs hours))
+            (format "UTC%s%d:%02d" sign (abs hours) minutes))))))
+
 (provide 'lzy-org-timezone)
 ;;; lzy-org-timezone.el ends here
