@@ -31,23 +31,23 @@ Create `modules/lzy-org-timezone.el` with this content:
 ;; user's input, strips it before org parses the timestamp, and persists
 ;; it as SCHEDULED_TZ / DEADLINE_TZ on the item.
 ;;
-;; Entire feature is guarded by `zy/org-tz-feature-enabled'.
+;; Entire feature is guarded by `lzy/org-tz-feature-enabled'.
 ;;;;;;;;;;;;;;;;;
 
 ;;; Code:
 
 (require 'org)
 
-(defgroup zy/org-tz nil
+(defgroup lzy/org-tz nil
   "Timezone support for org schedule/deadline."
   :group 'org)
 
-(defvar zy/org-tz-feature-enabled t
+(defvar lzy/org-tz-feature-enabled t
   "When non-nil, parse TZ tokens from schedule/deadline input and persist
 them as SCHEDULED_TZ / DEADLINE_TZ properties. When nil, all advice
 short-circuits to the original org behavior.")
 
-(defvar zy/org-tz-alist
+(defvar lzy/org-tz-alist
   '(("PT"  . "America/Los_Angeles")
     ("PST" . "America/Los_Angeles")
     ("PDT" . "America/Los_Angeles")
@@ -66,7 +66,7 @@ short-circuits to the original org behavior.")
 Extend to add JST, CET, etc. Matching is case-sensitive and longest-first
 so PST is preferred over PT.")
 
-(defvar zy/org-tz-default-preference '("PT" "MT" "CT" "ET")
+(defvar lzy/org-tz-default-preference '("PT" "MT" "CT" "ET")
   "Preferred short-form tokens when no TZ is supplied in user input.
 Searched in order; first whose canonical name matches the system local TZ
 wins. Falls back to a computed UTC+N token if no preference matches.")
@@ -122,51 +122,51 @@ Create `tests/lzy-org-timezone-tests.el`:
 (require 'ert)
 (require 'lzy-org-timezone)
 
-(ert-deftest zy/org-tz--strip-no-token ()
-  (should (equal (zy/org-tz--strip "tomorrow 3pm")
+(ert-deftest lzy/org-tz--strip-no-token ()
+  (should (equal (lzy/org-tz--strip "tomorrow 3pm")
                  '("tomorrow 3pm" . nil))))
 
-(ert-deftest zy/org-tz--strip-suffix ()
-  (should (equal (zy/org-tz--strip "tomorrow 3pm PT")
+(ert-deftest lzy/org-tz--strip-suffix ()
+  (should (equal (lzy/org-tz--strip "tomorrow 3pm PT")
                  '("tomorrow 3pm" . "PT"))))
 
-(ert-deftest zy/org-tz--strip-prefix ()
-  (should (equal (zy/org-tz--strip "PT tomorrow 3pm")
+(ert-deftest lzy/org-tz--strip-prefix ()
+  (should (equal (lzy/org-tz--strip "PT tomorrow 3pm")
                  '("tomorrow 3pm" . "PT"))))
 
-(ert-deftest zy/org-tz--strip-prefix-wins-over-suffix ()
-  (should (equal (zy/org-tz--strip "ET tomorrow 3pm PT")
+(ert-deftest lzy/org-tz--strip-prefix-wins-over-suffix ()
+  (should (equal (lzy/org-tz--strip "ET tomorrow 3pm PT")
                  '("tomorrow 3pm PT" . "ET"))))
 
-(ert-deftest zy/org-tz--strip-longest-first ()
+(ert-deftest lzy/org-tz--strip-longest-first ()
   "PST must match as a single token, not as PT + trailing S."
-  (should (equal (zy/org-tz--strip "2026-06-01 09:00 PST")
+  (should (equal (lzy/org-tz--strip "2026-06-01 09:00 PST")
                  '("2026-06-01 09:00" . "PST"))))
 
-(ert-deftest zy/org-tz--strip-utc-offset-positive ()
-  (should (equal (zy/org-tz--strip "2026-06-01 09:00 UTC+8")
+(ert-deftest lzy/org-tz--strip-utc-offset-positive ()
+  (should (equal (lzy/org-tz--strip "2026-06-01 09:00 UTC+8")
                  '("2026-06-01 09:00" . "UTC+8"))))
 
-(ert-deftest zy/org-tz--strip-utc-offset-with-minutes ()
-  (should (equal (zy/org-tz--strip "2026-06-01 09:00 UTC+8:30")
+(ert-deftest lzy/org-tz--strip-utc-offset-with-minutes ()
+  (should (equal (lzy/org-tz--strip "2026-06-01 09:00 UTC+8:30")
                  '("2026-06-01 09:00" . "UTC+8:30"))))
 
-(ert-deftest zy/org-tz--strip-utc-offset-negative ()
-  (should (equal (zy/org-tz--strip "2026-06-01 09:00 UTC-5")
+(ert-deftest lzy/org-tz--strip-utc-offset-negative ()
+  (should (equal (lzy/org-tz--strip "2026-06-01 09:00 UTC-5")
                  '("2026-06-01 09:00" . "UTC-5"))))
 
-(ert-deftest zy/org-tz--strip-whitespace-tolerant ()
-  (should (equal (zy/org-tz--strip "  tomorrow 3pm   PT  ")
+(ert-deftest lzy/org-tz--strip-whitespace-tolerant ()
+  (should (equal (lzy/org-tz--strip "  tomorrow 3pm   PT  ")
                  '("tomorrow 3pm" . "PT"))))
 
-(ert-deftest zy/org-tz--strip-does-not-eat-non-token ()
+(ert-deftest lzy/org-tz--strip-does-not-eat-non-token ()
   "Trailing 'PM' is not a TZ token; leave the string alone."
-  (should (equal (zy/org-tz--strip "tomorrow 3 PM")
+  (should (equal (lzy/org-tz--strip "tomorrow 3 PM")
                  '("tomorrow 3 PM" . nil))))
 
-(ert-deftest zy/org-tz--strip-token-must-be-whitespace-separated ()
+(ert-deftest lzy/org-tz--strip-token-must-be-whitespace-separated ()
   "A trailing PT glued to a word is not a token."
-  (should (equal (zy/org-tz--strip "appointmentPT")
+  (should (equal (lzy/org-tz--strip "appointmentPT")
                  '("appointmentPT" . nil))))
 
 (provide 'lzy-org-timezone-tests)
@@ -185,36 +185,36 @@ emacs -Q -batch \
   -f ert-run-tests-batch-and-exit
 ```
 
-Expected: all 11 tests fail with "Symbol's function definition is void: zy/org-tz--strip" (or similar). The exit status will be non-zero.
+Expected: all 11 tests fail with "Symbol's function definition is void: lzy/org-tz--strip" (or similar). The exit status will be non-zero.
 
 **Step 3: Implement the parser**
 
 Append to `modules/lzy-org-timezone.el`, just above the `(provide ...)` line:
 
 ```elisp
-(defun zy/org-tz--abbrev-regexp ()
+(defun lzy/org-tz--abbrev-regexp ()
   "Return alternation regex of all known abbreviations, longest-first.
-Built fresh each call so user extensions to `zy/org-tz-alist' are picked up."
-  (let ((abbrevs (sort (mapcar #'car zy/org-tz-alist)
+Built fresh each call so user extensions to `lzy/org-tz-alist' are picked up."
+  (let ((abbrevs (sort (mapcar #'car lzy/org-tz-alist)
                        (lambda (a b) (> (length a) (length b))))))
     (regexp-opt abbrevs)))
 
-(defun zy/org-tz--token-regexp ()
+(defun lzy/org-tz--token-regexp ()
   "Return regex matching a single TZ token (no anchors, no whitespace)."
   (concat "\\(?:"
           "\\(?:UTC\\|GMT\\)[+-][0-9]+\\(?::[0-9]+\\)?"
           "\\|"
-          (zy/org-tz--abbrev-regexp)
+          (lzy/org-tz--abbrev-regexp)
           "\\)"))
 
-(defun zy/org-tz--strip (str)
+(defun lzy/org-tz--strip (str)
   "Return cons (CLEAN-STR . TZ-TOKEN-or-nil).
 Recognizes a TZ token at the start or end of STR, separated from the rest by
 whitespace (or anchoring the trimmed string when it stands alone at one end).
 If both ends match, the prefix wins and the suffix is left in place.
 Surrounding whitespace on the returned CLEAN-STR is trimmed."
   (let* ((trimmed (string-trim str))
-         (tok (zy/org-tz--token-regexp))
+         (tok (lzy/org-tz--token-regexp))
          (prefix-re (concat "\\`" tok "\\(?:[ \t]+\\|\\'\\)"))
          (suffix-re (concat "\\(?:[ \t]+\\|\\`\\)" tok "\\'")))
     (cond
@@ -256,7 +256,7 @@ git commit -m "lzy-org-timezone: add TZ token parser with ert coverage"
 ## Task 3: TDD — Local default token resolution
 
 **Files:**
-- Modify: `modules/lzy-org-timezone.el` (add `zy/org-tz--local-default-token`)
+- Modify: `modules/lzy-org-timezone.el` (add `lzy/org-tz--local-default-token`)
 - Modify: `tests/lzy-org-timezone-tests.el` (add tests)
 
 **Step 1: Write failing tests**
@@ -264,32 +264,32 @@ git commit -m "lzy-org-timezone: add TZ token parser with ert coverage"
 Append to `tests/lzy-org-timezone-tests.el`:
 
 ```elisp
-(ert-deftest zy/org-tz--local-default-token-prefers-short-form ()
+(ert-deftest lzy/org-tz--local-default-token-prefers-short-form ()
   "When system TZ matches an entry in the preference list, return the short form."
   (cl-letf (((symbol-function 'current-time-zone)
              (lambda (&optional _time _zone)
                '(-25200 "PDT"))))  ; matches PT
-    (let ((zy/org-tz-default-preference '("PT" "MT" "CT" "ET"))
-          (zy/org-tz-alist '(("PT" . "America/Los_Angeles")
+    (let ((lzy/org-tz-default-preference '("PT" "MT" "CT" "ET"))
+          (lzy/org-tz-alist '(("PT" . "America/Los_Angeles")
                              ("PDT" . "America/Los_Angeles"))))
-      (should (equal (zy/org-tz--local-default-token) "PT")))))
+      (should (equal (lzy/org-tz--local-default-token) "PT")))))
 
-(ert-deftest zy/org-tz--local-default-token-falls-back-to-utc-offset ()
+(ert-deftest lzy/org-tz--local-default-token-falls-back-to-utc-offset ()
   "When no preference matches, build a UTC+N token from the offset."
   (cl-letf (((symbol-function 'current-time-zone)
              (lambda (&optional _time _zone)
                '(32400 "JST"))))  ; +9, no JST in alist
-    (let ((zy/org-tz-default-preference '("PT" "MT" "CT" "ET"))
-          (zy/org-tz-alist '(("PT" . "America/Los_Angeles"))))
-      (should (equal (zy/org-tz--local-default-token) "UTC+9")))))
+    (let ((lzy/org-tz-default-preference '("PT" "MT" "CT" "ET"))
+          (lzy/org-tz-alist '(("PT" . "America/Los_Angeles"))))
+      (should (equal (lzy/org-tz--local-default-token) "UTC+9")))))
 
-(ert-deftest zy/org-tz--local-default-token-negative-offset ()
+(ert-deftest lzy/org-tz--local-default-token-negative-offset ()
   (cl-letf (((symbol-function 'current-time-zone)
              (lambda (&optional _time _zone)
                '(-18000 "EST"))))
-    (let ((zy/org-tz-default-preference nil)
-          (zy/org-tz-alist nil))
-      (should (equal (zy/org-tz--local-default-token) "UTC-5")))))
+    (let ((lzy/org-tz-default-preference nil)
+          (lzy/org-tz-alist nil))
+      (should (equal (lzy/org-tz--local-default-token) "UTC-5")))))
 ```
 
 **Step 2: Run to verify failure**
@@ -309,22 +309,22 @@ Expected: 3 new failures with "void function" or unbound symbol.
 Append to `modules/lzy-org-timezone.el` (above `provide`):
 
 ```elisp
-(defun zy/org-tz--system-canonical ()
+(defun lzy/org-tz--system-canonical ()
   "Best-effort canonical name for the system local TZ.
-Maps the current `current-time-zone' abbreviation through `zy/org-tz-alist'."
+Maps the current `current-time-zone' abbreviation through `lzy/org-tz-alist'."
   (let ((abbrev (cadr (current-time-zone))))
-    (or (cdr (assoc abbrev zy/org-tz-alist))
+    (or (cdr (assoc abbrev lzy/org-tz-alist))
         abbrev)))
 
-(defun zy/org-tz--local-default-token ()
+(defun lzy/org-tz--local-default-token ()
   "Return the preferred short-form token for the system local TZ.
 Falls back to UTC+N (or UTC-N) computed from `current-time-zone' when no
-entry in `zy/org-tz-default-preference' resolves to the same canonical name."
-  (let* ((canonical (zy/org-tz--system-canonical))
+entry in `lzy/org-tz-default-preference' resolves to the same canonical name."
+  (let* ((canonical (lzy/org-tz--system-canonical))
          (match (seq-find
                  (lambda (tok)
-                   (equal (cdr (assoc tok zy/org-tz-alist)) canonical))
-                 zy/org-tz-default-preference)))
+                   (equal (cdr (assoc tok lzy/org-tz-alist)) canonical))
+                 lzy/org-tz-default-preference)))
     (or match
         (let* ((offset-seconds (car (current-time-zone)))
                (hours (/ offset-seconds 3600))
@@ -361,32 +361,32 @@ This advice strips the TZ token from input that flows into the org date parser. 
 Append to the test file:
 
 ```elisp
-(ert-deftest zy/org-tz--advice-passthrough-when-inactive ()
+(ert-deftest lzy/org-tz--advice-passthrough-when-inactive ()
   "When capture flag is nil, args are returned unchanged."
-  (let ((zy/org-tz--capture-active nil)
-        (zy/org-tz--captured nil))
-    (should (equal (zy/org-tz--filter-read-date-args
+  (let ((lzy/org-tz--capture-active nil)
+        (lzy/org-tz--captured nil))
+    (should (equal (lzy/org-tz--filter-read-date-args
                     '("tomorrow 3pm PT" nil nil))
                    '("tomorrow 3pm PT" nil nil)))
-    (should (null zy/org-tz--captured))))
+    (should (null lzy/org-tz--captured))))
 
-(ert-deftest zy/org-tz--advice-strips-when-active ()
-  (let ((zy/org-tz--capture-active t)
-        (zy/org-tz--captured nil))
-    (should (equal (zy/org-tz--filter-read-date-args
+(ert-deftest lzy/org-tz--advice-strips-when-active ()
+  (let ((lzy/org-tz--capture-active t)
+        (lzy/org-tz--captured nil))
+    (should (equal (lzy/org-tz--filter-read-date-args
                     '("tomorrow 3pm PT" nil nil))
                    '("tomorrow 3pm" nil nil)))
-    (should (equal zy/org-tz--captured "PT"))))
+    (should (equal lzy/org-tz--captured "PT"))))
 
-(ert-deftest zy/org-tz--advice-respects-feature-disabled ()
+(ert-deftest lzy/org-tz--advice-respects-feature-disabled ()
   "When feature is disabled globally, advice is a no-op even if active flag is t."
-  (let ((zy/org-tz-feature-enabled nil)
-        (zy/org-tz--capture-active t)
-        (zy/org-tz--captured nil))
-    (should (equal (zy/org-tz--filter-read-date-args
+  (let ((lzy/org-tz-feature-enabled nil)
+        (lzy/org-tz--capture-active t)
+        (lzy/org-tz--captured nil))
+    (should (equal (lzy/org-tz--filter-read-date-args
                     '("tomorrow 3pm PT" nil nil))
                    '("tomorrow 3pm PT" nil nil)))
-    (should (null zy/org-tz--captured))))
+    (should (null lzy/org-tz--captured))))
 ```
 
 **Step 2: Run to verify failure**
@@ -406,35 +406,35 @@ Expected: 3 new failures.
 Append to `modules/lzy-org-timezone.el`:
 
 ```elisp
-(defvar zy/org-tz--capture-active nil
-  "Non-nil only while inside `zy/org-tz' advice around `org-schedule' or
-`org-deadline'. Gates `zy/org-tz--filter-read-date-args' so unrelated
+(defvar lzy/org-tz--capture-active nil
+  "Non-nil only while inside `lzy/org-tz' advice around `org-schedule' or
+`org-deadline'. Gates `lzy/org-tz--filter-read-date-args' so unrelated
 callers of `org-read-date-analyze' (e.g. `org-time-stamp', `org-capture')
 are not affected.")
 
-(defvar zy/org-tz--captured nil
+(defvar lzy/org-tz--captured nil
   "TZ token (as string) captured during the current schedule/deadline call.
 Reset to nil at the start of each schedule/deadline.")
 
-(defun zy/org-tz--filter-read-date-args (args)
+(defun lzy/org-tz--filter-read-date-args (args)
   "Filter ARGS passed to `org-read-date-analyze'.
 The first element is the date string typed by the user (or supplied
 programmatically). When capture is active and the feature is enabled,
 strip a leading or trailing TZ token off that string and stash it in
-`zy/org-tz--captured'."
-  (if (and zy/org-tz-feature-enabled
-           zy/org-tz--capture-active
+`lzy/org-tz--captured'."
+  (if (and lzy/org-tz-feature-enabled
+           lzy/org-tz--capture-active
            (stringp (car args)))
-      (let* ((stripped (zy/org-tz--strip (car args)))
+      (let* ((stripped (lzy/org-tz--strip (car args)))
              (clean (car stripped))
              (tok (cdr stripped)))
         (when tok
-          (setq zy/org-tz--captured tok))
+          (setq lzy/org-tz--captured tok))
         (cons clean (cdr args)))
     args))
 
 (advice-add 'org-read-date-analyze :filter-args
-            #'zy/org-tz--filter-read-date-args)
+            #'lzy/org-tz--filter-read-date-args)
 ```
 
 **Step 4: Run tests**
@@ -443,7 +443,7 @@ Same command. Expected: `17 results as expected`.
 
 **Step 5: Sanity check that unrelated callers are unaffected**
 
-Run interactively (or in a manual smoke check later): `M-x org-time-stamp` and type `tomorrow PT`. The TZ token should NOT be stripped because `zy/org-tz--capture-active` is nil. This is a manual confirmation, not an automated test — note in the commit message that the gating was verified.
+Run interactively (or in a manual smoke check later): `M-x org-time-stamp` and type `tomorrow PT`. The TZ token should NOT be stripped because `lzy/org-tz--capture-active` is nil. This is a manual confirmation, not an automated test — note in the commit message that the gating was verified.
 
 **Step 6: Commit**
 
@@ -469,7 +469,7 @@ Append to the test file:
 ```elisp
 (require 'org)
 
-(defun zy/org-tz--with-temp-org-buffer (body)
+(defun lzy/org-tz--with-temp-org-buffer (body)
   "Helper: run BODY inside a fresh org-mode buffer positioned on a TODO entry."
   (with-temp-buffer
     (let ((org-startup-folded nil))
@@ -478,52 +478,52 @@ Append to the test file:
       (goto-char (point-min))
       (funcall body))))
 
-(ert-deftest zy/org-tz--schedule-writes-property-from-token ()
-  (zy/org-tz--with-temp-org-buffer
+(ert-deftest lzy/org-tz--schedule-writes-property-from-token ()
+  (lzy/org-tz--with-temp-org-buffer
    (lambda ()
-     (let ((zy/org-tz-feature-enabled t))
+     (let ((lzy/org-tz-feature-enabled t))
        (org-schedule nil "2026-06-01 09:00 PT")
        (should (equal (org-entry-get nil "SCHEDULED_TZ") "PT"))))))
 
-(ert-deftest zy/org-tz--schedule-writes-local-default-when-no-token ()
-  (zy/org-tz--with-temp-org-buffer
+(ert-deftest lzy/org-tz--schedule-writes-local-default-when-no-token ()
+  (lzy/org-tz--with-temp-org-buffer
    (lambda ()
-     (cl-letf (((symbol-function 'zy/org-tz--local-default-token)
+     (cl-letf (((symbol-function 'lzy/org-tz--local-default-token)
                 (lambda () "PT")))
-       (let ((zy/org-tz-feature-enabled t))
+       (let ((lzy/org-tz-feature-enabled t))
          (org-schedule nil "2026-06-01 09:00")
          (should (equal (org-entry-get nil "SCHEDULED_TZ") "PT")))))))
 
-(ert-deftest zy/org-tz--deadline-writes-deadline-tz ()
-  (zy/org-tz--with-temp-org-buffer
+(ert-deftest lzy/org-tz--deadline-writes-deadline-tz ()
+  (lzy/org-tz--with-temp-org-buffer
    (lambda ()
-     (let ((zy/org-tz-feature-enabled t))
+     (let ((lzy/org-tz-feature-enabled t))
        (org-deadline nil "2026-06-01 09:00 ET")
        (should (equal (org-entry-get nil "DEADLINE_TZ") "ET"))
        (should (null (org-entry-get nil "SCHEDULED_TZ")))))))
 
-(ert-deftest zy/org-tz--schedule-remove-deletes-property ()
-  (zy/org-tz--with-temp-org-buffer
+(ert-deftest lzy/org-tz--schedule-remove-deletes-property ()
+  (lzy/org-tz--with-temp-org-buffer
    (lambda ()
-     (let ((zy/org-tz-feature-enabled t))
+     (let ((lzy/org-tz-feature-enabled t))
        (org-schedule nil "2026-06-01 09:00 PT")
        (should (equal (org-entry-get nil "SCHEDULED_TZ") "PT"))
        (org-schedule '(4))
        (should (null (org-entry-get nil "SCHEDULED_TZ")))))))
 
-(ert-deftest zy/org-tz--feature-disabled-skips-property-write ()
-  (zy/org-tz--with-temp-org-buffer
+(ert-deftest lzy/org-tz--feature-disabled-skips-property-write ()
+  (lzy/org-tz--with-temp-org-buffer
    (lambda ()
-     (let ((zy/org-tz-feature-enabled nil))
+     (let ((lzy/org-tz-feature-enabled nil))
        (org-schedule nil "2026-06-01 09:00 PT")
        (should (null (org-entry-get nil "SCHEDULED_TZ")))))))
 
-(ert-deftest zy/org-tz--reschedule-without-token-overwrites-with-default ()
-  (zy/org-tz--with-temp-org-buffer
+(ert-deftest lzy/org-tz--reschedule-without-token-overwrites-with-default ()
+  (lzy/org-tz--with-temp-org-buffer
    (lambda ()
-     (cl-letf (((symbol-function 'zy/org-tz--local-default-token)
+     (cl-letf (((symbol-function 'lzy/org-tz--local-default-token)
                 (lambda () "PT")))
-       (let ((zy/org-tz-feature-enabled t))
+       (let ((lzy/org-tz-feature-enabled t))
          (org-schedule nil "2026-06-01 09:00 ET")
          (should (equal (org-entry-get nil "SCHEDULED_TZ") "ET"))
          (org-schedule nil "2026-06-02 09:00")
@@ -539,52 +539,52 @@ Same command as before. Expected: 6 new failures (advice not installed yet).
 Append to `modules/lzy-org-timezone.el`:
 
 ```elisp
-(defun zy/org-tz--property-name (kind)
+(defun lzy/org-tz--property-name (kind)
   "Property name for KIND, one of 'schedule or 'deadline."
   (pcase kind
     ('schedule "SCHEDULED_TZ")
     ('deadline "DEADLINE_TZ")
     (_ (error "Unknown TZ kind: %S" kind))))
 
-(defun zy/org-tz--remove-arg-p (arg)
+(defun lzy/org-tz--remove-arg-p (arg)
   "Return non-nil when ARG indicates a remove operation.
 `org-schedule' / `org-deadline' treat a single C-u prefix (i.e. (4)) as
 \"remove the timestamp\"."
   (equal arg '(4)))
 
-(defun zy/org-tz--around-schedule-or-deadline (kind orig &rest args)
+(defun lzy/org-tz--around-schedule-or-deadline (kind orig &rest args)
   "Common around wrapper. KIND is 'schedule or 'deadline.
 ORIG is the original function symbol; ARGS are the call's arguments."
-  (if (not zy/org-tz-feature-enabled)
+  (if (not lzy/org-tz-feature-enabled)
       (apply orig args)
-    (let ((zy/org-tz--capture-active t)
-          (zy/org-tz--captured nil)
-          (prop (zy/org-tz--property-name kind))
-          (remove-p (zy/org-tz--remove-arg-p (car args))))
+    (let ((lzy/org-tz--capture-active t)
+          (lzy/org-tz--captured nil)
+          (prop (lzy/org-tz--property-name kind))
+          (remove-p (lzy/org-tz--remove-arg-p (car args))))
       (prog1 (apply orig args)
         (cond
          (remove-p
           (org-entry-delete nil prop))
          (t
           (org-entry-put nil prop
-                         (or zy/org-tz--captured
-                             (zy/org-tz--local-default-token)))))))))
+                         (or lzy/org-tz--captured
+                             (lzy/org-tz--local-default-token)))))))))
 
-(defun zy/org-tz--around-schedule (orig &rest args)
-  (apply #'zy/org-tz--around-schedule-or-deadline 'schedule orig args))
+(defun lzy/org-tz--around-schedule (orig &rest args)
+  (apply #'lzy/org-tz--around-schedule-or-deadline 'schedule orig args))
 
-(defun zy/org-tz--around-deadline (orig &rest args)
-  (apply #'zy/org-tz--around-schedule-or-deadline 'deadline orig args))
+(defun lzy/org-tz--around-deadline (orig &rest args)
+  (apply #'lzy/org-tz--around-schedule-or-deadline 'deadline orig args))
 
-(advice-add 'org-schedule :around #'zy/org-tz--around-schedule)
-(advice-add 'org-deadline :around #'zy/org-tz--around-deadline)
+(advice-add 'org-schedule :around #'lzy/org-tz--around-schedule)
+(advice-add 'org-deadline :around #'lzy/org-tz--around-deadline)
 ```
 
 **Step 4: Run tests**
 
 Same command. Expected: `23 results as expected`.
 
-If `zy/org-tz--schedule-remove-deletes-property` fails because `org-schedule` prompts for confirmation on remove, wrap that single call in `(cl-letf (((symbol-function 'y-or-n-p) (lambda (&rest _) t))) ...)` inside the test body. Do not change the production code to accommodate this.
+If `lzy/org-tz--schedule-remove-deletes-property` fails because `org-schedule` prompts for confirmation on remove, wrap that single call in `(cl-letf (((symbol-function 'y-or-n-p) (lambda (&rest _) t))) ...)` inside the test body. Do not change the production code to accommodate this.
 
 **Step 5: Commit**
 
@@ -671,5 +671,5 @@ If not tracked, skip this step.
 
 - All 23 ERT tests pass.
 - Manual smoke test (Task 6, Step 3) passes all 4 verifications.
-- `zy/org-tz-feature-enabled` setq to nil cleanly disables the feature: no property writes, no input stripping, no behavior change vs vanilla org.
+- `lzy/org-tz-feature-enabled` setq to nil cleanly disables the feature: no property writes, no input stripping, no behavior change vs vanilla org.
 - No changes to any file outside `modules/lzy-org-timezone.el`, `modules/lzy-org.el` (one new `require`), and `tests/lzy-org-timezone-tests.el`.
