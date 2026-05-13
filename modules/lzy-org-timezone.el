@@ -108,5 +108,35 @@ entry in `lzy/org-tz-default-preference' resolves to the same canonical name."
               (format "UTC%s%d" sign (abs hours))
             (format "UTC%s%d:%02d" sign (abs hours) minutes))))))
 
+(defvar lzy/org-tz--capture-active nil
+  "Non-nil only while inside `lzy/org-tz' advice around `org-schedule' or
+`org-deadline'.  Gates `lzy/org-tz--filter-read-date-args' so unrelated
+callers of `org-read-date-analyze' (e.g. `org-time-stamp', `org-capture')
+are not affected.")
+
+(defvar lzy/org-tz--captured nil
+  "TZ token (as string) captured during the current schedule/deadline call.
+Reset to nil at the start of each schedule/deadline call.")
+
+(defun lzy/org-tz--filter-read-date-args (args)
+  "Filter ARGS passed to `org-read-date-analyze'.
+The first element is the date string typed by the user (or supplied
+programmatically).  When capture is active and the feature is enabled,
+strip a leading or trailing TZ token off that string and stash it in
+`lzy/org-tz--captured'."
+  (if (and lzy/org-tz-feature-enabled
+           lzy/org-tz--capture-active
+           (stringp (car args)))
+      (let* ((stripped (lzy/org-tz--strip (car args)))
+             (clean (car stripped))
+             (tok (cdr stripped)))
+        (when tok
+          (setq lzy/org-tz--captured tok))
+        (cons clean (cdr args)))
+    args))
+
+(advice-add 'org-read-date-analyze :filter-args
+            #'lzy/org-tz--filter-read-date-args)
+
 (provide 'lzy-org-timezone)
 ;;; lzy-org-timezone.el ends here

@@ -85,4 +85,31 @@
           (lzy/org-tz-alist nil))
       (should (equal (lzy/org-tz--local-default-token) "UTC-5")))))
 
+(ert-deftest lzy/org-tz--advice-passthrough-when-inactive ()
+  "When capture flag is nil, args are returned unchanged."
+  (let ((lzy/org-tz--capture-active nil)
+        (lzy/org-tz--captured nil))
+    (should (equal (lzy/org-tz--filter-read-date-args
+                    '("tomorrow 3pm PT" nil nil))
+                   '("tomorrow 3pm PT" nil nil)))
+    (should (null lzy/org-tz--captured))))
+
+(ert-deftest lzy/org-tz--advice-strips-when-active ()
+  (let ((lzy/org-tz--capture-active t)
+        (lzy/org-tz--captured nil))
+    (should (equal (lzy/org-tz--filter-read-date-args
+                    '("tomorrow 3pm PT" nil nil))
+                   '("tomorrow 3pm" nil nil)))
+    (should (equal lzy/org-tz--captured "PT"))))
+
+(ert-deftest lzy/org-tz--advice-respects-feature-disabled ()
+  "When feature is disabled globally, advice is a no-op even if active flag is t."
+  (let ((lzy/org-tz-feature-enabled nil)
+        (lzy/org-tz--capture-active t)
+        (lzy/org-tz--captured nil))
+    (should (equal (lzy/org-tz--filter-read-date-args
+                    '("tomorrow 3pm PT" nil nil))
+                   '("tomorrow 3pm PT" nil nil)))
+    (should (null lzy/org-tz--captured))))
+
 (provide 'lzy-org-timezone-tests)
