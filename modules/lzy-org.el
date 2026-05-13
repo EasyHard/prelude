@@ -1026,6 +1026,18 @@ Bound to `C-<return>' in the agenda extras keymap."
   (interactive)
   (lzy/org-agenda-switch-to t))
 
+(defun lzy/org-agenda-open-agent ()
+  "Open the agent for the agenda item at point.
+If the heading isn't yet an :AGENT: item, promote it (gather props,
+add :AGENT: tag, flip to AGNT) before launching.  See
+`lzy/org-agent-open' for the promote-on-demand logic."
+  (interactive)
+  (let ((marker (or (org-get-at-bol 'org-marker)
+                    (org-get-at-bol 'org-hd-marker))))
+    (unless marker (user-error "No agenda item at point"))
+    (org-with-point-at marker
+      (lzy/org-agent-open))))
+
 (define-key lzy/org-agenda-extras-map (kbd "RET")        #'lzy/org-agenda-switch-to)
 (define-key lzy/org-agenda-extras-map (kbd "<C-return>") #'lzy/org-agenda-switch-to-file)
 
