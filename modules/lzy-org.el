@@ -580,9 +580,13 @@ them."
 
 ;; Persistent right-side panel that shows the `i' agenda view.
 ;; The sidebar buffer itself uses standard org-agenda bindings (q, g, RET, ...).
-;; `lzy/org-todo-sidebar-mode' is a *global* minor mode meant to be active in
-;; every other buffer; its keymap is where you add hotkeys to control the
-;; sidebar from elsewhere (toggle, refresh, jump-to, etc.).
+;; Two complementary minor modes carry sidebar bindings:
+;; - `lzy/org-todo-sidebar-mode' is a *global* minor mode whose keymap holds
+;;   hotkeys pressed *outside* the sidebar to control it (toggle, refresh,
+;;   jump-to, etc.).
+;; - `lzy/org-todo-sidebar-buffer-mode' is *buffer-local* and active only
+;;   inside the sidebar buffer itself; its keymap holds bindings pressed
+;;   *inside* the sidebar (e.g. C-c o to open the agent at point).
 (defvar lzy/org-todo-sidebar-buffer-name "*ORG Todo Sidebar*"
   "Name of the buffer used by the ORG Todo sidebar.")
 
