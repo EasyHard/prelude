@@ -344,8 +344,14 @@ Errors if point is not on a heading."
   fall through to relaunch.
 - Otherwise, launch a fresh session.
 
+If the heading at point is not yet an :AGENT: item, it is promoted
+first via `lzy/org-agent--promote-heading' (gathers properties from
+inheritance, prompts only for what's missing, adds the :AGENT: tag,
+flips TODO state to AGNT).
+
 If AGENT_CWD is unset, `default-directory' is used."
   (interactive)
+  (lzy/org-agent--promote-heading)
   (let* ((plist (lzy/org-agent--at-point))
          (buffer-name (plist-get plist :buffer-name))
          (existing (get-buffer buffer-name))
