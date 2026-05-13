@@ -2784,6 +2784,7 @@ state during clock-in."
 
 
 (require 'lzy-org-agent)
+(require 'lzy-org-timezone)
 
 (provide 'lzy-org)
 ;;; prelude-org.el ends here
