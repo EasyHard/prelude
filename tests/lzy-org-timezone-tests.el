@@ -175,4 +175,18 @@
          (org-schedule nil "2026-06-02 09:00")
          (should (equal (org-entry-get nil "SCHEDULED_TZ") "PT")))))))
 
+(ert-deftest lzy/org-tz--cookie-edit-preserves-existing-tz ()
+  "Double C-u (warning-cookie edit) must not clobber SCHEDULED_TZ."
+  (lzy/org-tz--with-temp-org-buffer
+   (lambda ()
+     (let ((lzy/org-tz-feature-enabled t))
+       (org-schedule nil "2026-06-01 09:00 ET")
+       (should (equal (org-entry-get nil "SCHEDULED_TZ") "ET"))
+       ;; '(16) edits the warning cookie in place; it does NOT prompt for
+       ;; a new date. The around advice must not overwrite SCHEDULED_TZ.
+       (cl-letf (((symbol-function 'read-string)
+                  (lambda (&rest _) "-1d")))
+         (org-schedule '(16)))
+       (should (equal (org-entry-get nil "SCHEDULED_TZ") "ET"))))))
+
 (provide 'lzy-org-timezone-tests)

@@ -153,9 +153,15 @@ strip a leading or trailing TZ token off that string and stash it in
 
 (defun lzy/org-tz--around-schedule-or-deadline (kind orig &rest args)
   "Common around wrapper.  KIND is \\='schedule or \\='deadline.
-ORIG is the original function symbol; ARGS are the call's arguments."
-  (if (not lzy/org-tz-feature-enabled)
-      (apply orig args)
+ORIG is the original function symbol; ARGS are the call's arguments.
+A double-C-u prefix arg (16) is a warning-cookie edit on the existing
+timestamp; it does not change the date and must not touch the TZ property."
+  (cond
+   ((not lzy/org-tz-feature-enabled)
+    (apply orig args))
+   ((equal (car args) '(16))
+    (apply orig args))
+   (t
     (let ((lzy/org-tz--capture-active t)
           (lzy/org-tz--captured nil)
           (prop (lzy/org-tz--property-name kind))
@@ -167,7 +173,7 @@ ORIG is the original function symbol; ARGS are the call's arguments."
          (t
           (org-entry-put nil prop
                          (or lzy/org-tz--captured
-                             (lzy/org-tz--local-default-token)))))))))
+                             (lzy/org-tz--local-default-token))))))))))
 
 (defun lzy/org-tz--around-schedule (orig &rest args)
   (apply #'lzy/org-tz--around-schedule-or-deadline 'schedule orig args))
