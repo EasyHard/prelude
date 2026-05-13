@@ -675,6 +675,9 @@ Add more hotkeys here for controlling the ORG Todo sidebar.")
 Distinct from `lzy/org-todo-sidebar-mode-map', which is global and
 controls the sidebar from elsewhere.")
 
+(define-key lzy/org-todo-sidebar-buffer-mode-map (kbd "C-c o")
+            #'lzy/org-agenda-open-agent)
+
 (define-minor-mode lzy/org-todo-sidebar-buffer-mode
   "Minor mode active in the ORG Todo sidebar agenda buffer."
   :keymap lzy/org-todo-sidebar-buffer-mode-map)
