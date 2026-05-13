@@ -47,5 +47,39 @@ so PST is preferred over PT.")
 Searched in order; first whose canonical name matches the system local TZ
 wins. Falls back to a computed UTC+N token if no preference matches.")
 
+(defun lzy/org-tz--abbrev-regexp ()
+  "Return alternation regex of all known abbreviations, longest-first.
+Built fresh each call so user extensions to `lzy/org-tz-alist' are picked up."
+  (let ((abbrevs (sort (mapcar #'car lzy/org-tz-alist)
+                       (lambda (a b) (> (length a) (length b))))))
+    (regexp-opt abbrevs)))
+
+(defun lzy/org-tz--token-regexp ()
+  "Return regex matching a single TZ token (no anchors, no whitespace)."
+  (concat "\\(?:"
+          "\\(?:UTC\\|GMT\\)[+-][0-9]+\\(?::[0-9]+\\)?"
+          "\\|"
+          (lzy/org-tz--abbrev-regexp)
+          "\\)"))
+
+(defun lzy/org-tz--strip (str)
+  "Return cons (CLEAN-STR . TZ-TOKEN-or-nil).
+Recognizes a TZ token at the start or end of STR, separated from the rest by
+whitespace (or anchoring the trimmed string when it stands alone at one end).
+If both ends match, the prefix wins and the suffix is left in place.
+Surrounding whitespace on the returned CLEAN-STR is trimmed."
+  (let* ((trimmed (string-trim str))
+         (tok (lzy/org-tz--token-regexp))
+         (prefix-re (concat "\\`" tok "\\(?:[ \t]+\\|\\'\\)"))
+         (suffix-re (concat "\\(?:[ \t]+\\|\\`\\)" tok "\\'")))
+    (cond
+     ((string-match prefix-re trimmed)
+      (cons (string-trim (substring trimmed (match-end 0)))
+            (string-trim (match-string 0 trimmed))))
+     ((string-match suffix-re trimmed)
+      (cons (string-trim (substring trimmed 0 (match-beginning 0)))
+            (string-trim (match-string 0 trimmed))))
+     (t (cons trimmed nil)))))
+
 (provide 'lzy-org-timezone)
 ;;; lzy-org-timezone.el ends here
