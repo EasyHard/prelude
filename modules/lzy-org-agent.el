@@ -197,6 +197,66 @@ Never returns nil — the title is always available."
               title
             (concat title "\n\n" body)))))))
 
+;; ---------------------------------------------------------------------------
+;; Initial-prompt preview/edit buffer
+;;
+;; On fresh launches, pop a temp buffer pre-filled with the heading's
+;; title+body so the user can review and edit before the agent sees it.
+;; C-c C-c submits; C-c C-k aborts the launch (signals `quit', which
+;; unwinds `lzy/org-agent-open' cleanly — no agent buffer is created
+;; because the prompt-read happens before any window setup).
+
+(defvar lzy/org-agent--prompt-result nil
+  "Dynamic let-binding consumed by `lzy/org-agent--read-initial-prompt'.
+Set by the C-c C-c handler before exiting the recursive edit.")
+
+(defvar lzy/org-agent-prompt-mode-map
+  (let ((m (make-sparse-keymap)))
+    (define-key m (kbd "C-c C-c") #'lzy/org-agent--prompt-finalize)
+    (define-key m (kbd "C-c C-k") #'lzy/org-agent--prompt-abort)
+    m)
+  "Keymap for `lzy/org-agent-prompt-mode'.")
+
+(define-derived-mode lzy/org-agent-prompt-mode text-mode "Agent-Prompt"
+  "Mode for the initial-prompt preview/edit buffer.
+C-c C-c sends the buffer contents as the agent's initial prompt.
+C-c C-k aborts the launch."
+  (setq header-line-format
+        "Initial prompt for new agent session.  C-c C-c: send  |  C-c C-k: abort"))
+
+(defun lzy/org-agent--prompt-finalize ()
+  "Capture buffer contents, kill the buffer, exit recursive edit."
+  (interactive)
+  (setq lzy/org-agent--prompt-result
+        (string-trim (buffer-substring-no-properties (point-min) (point-max))))
+  (let ((kill-buffer-query-functions nil))
+    (kill-buffer (current-buffer)))
+  (exit-recursive-edit))
+
+(defun lzy/org-agent--prompt-abort ()
+  "Kill the prompt buffer and abort the launch via `quit'."
+  (interactive)
+  (let ((kill-buffer-query-functions nil))
+    (kill-buffer (current-buffer)))
+  ;; `abort-recursive-edit' signals quit which propagates up through
+  ;; `lzy/org-agent-open' — caller doesn't need to branch on a return value.
+  (abort-recursive-edit))
+
+(defun lzy/org-agent--read-initial-prompt (default)
+  "Pop a preview/edit buffer with DEFAULT pre-filled; return user's text.
+Blocks on `recursive-edit'. On C-c C-c returns the trimmed buffer
+contents (possibly empty). On C-c C-k signals `quit'."
+  (let ((buf (get-buffer-create "*lzy-org-agent: initial prompt*"))
+        (lzy/org-agent--prompt-result nil))
+    (with-current-buffer buf
+      (erase-buffer)
+      (lzy/org-agent-prompt-mode)
+      (insert default)
+      (goto-char (point-max)))
+    (pop-to-buffer buf)
+    (recursive-edit)
+    lzy/org-agent--prompt-result))
+
 (defun lzy/org-agent--splice-id (template id)
   "Replace the `:id' placeholder with ID (a string) inside TEMPLATE list."
   (mapcar (lambda (part) (if (eq part :id) id part)) template))
