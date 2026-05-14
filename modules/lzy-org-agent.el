@@ -210,6 +210,11 @@ Never returns nil — the title is always available."
   "Dynamic let-binding consumed by `lzy/org-agent--read-initial-prompt'.
 Set by the C-c C-c handler before exiting the recursive edit.")
 
+(defvar-local lzy/org-agent--prompt-cleanly-exiting nil
+  "Non-nil while `--prompt-finalize'/`--prompt-abort' tear down the
+buffer themselves, so the buffer-local `kill-buffer-hook' escape
+doesn't double-fire on the normal C-c C-c / C-c C-k paths.")
+
 (defvar lzy/org-agent-prompt-mode-map
   (let ((m (make-sparse-keymap)))
     (define-key m (kbd "C-c C-c") #'lzy/org-agent--prompt-finalize)
@@ -224,11 +229,19 @@ C-c C-k aborts the launch."
   (setq header-line-format
         "Initial prompt for new agent session.  C-c C-c: send  |  C-c C-k: abort"))
 
+(defun lzy/org-agent--prompt-on-kill ()
+  "Buffer-local kill-buffer-hook for the prompt buffer.
+If the buffer is killed externally (not via C-c C-c / C-c C-k), abort
+the recursive edit so the user isn't stranded."
+  (unless lzy/org-agent--prompt-cleanly-exiting
+    (abort-recursive-edit)))
+
 (defun lzy/org-agent--prompt-finalize ()
   "Capture buffer contents, kill the buffer, exit recursive edit."
   (interactive)
   (setq lzy/org-agent--prompt-result
         (string-trim (buffer-substring-no-properties (point-min) (point-max))))
+  (setq lzy/org-agent--prompt-cleanly-exiting t)
   (let ((kill-buffer-query-functions nil))
     (kill-buffer (current-buffer)))
   (exit-recursive-edit))
@@ -236,6 +249,7 @@ C-c C-k aborts the launch."
 (defun lzy/org-agent--prompt-abort ()
   "Kill the prompt buffer and abort the launch via `quit'."
   (interactive)
+  (setq lzy/org-agent--prompt-cleanly-exiting t)
   (let ((kill-buffer-query-functions nil))
     (kill-buffer (current-buffer)))
   ;; `abort-recursive-edit' signals quit which propagates up through
@@ -245,12 +259,16 @@ C-c C-k aborts the launch."
 (defun lzy/org-agent--read-initial-prompt (default)
   "Pop a preview/edit buffer with DEFAULT pre-filled; return user's text.
 Blocks on `recursive-edit'. On C-c C-c returns the trimmed buffer
-contents (possibly empty). On C-c C-k signals `quit'."
+contents (possibly empty). On C-c C-k — or if the user kills the
+prompt buffer externally — signals `quit'."
   (let ((buf (get-buffer-create "*lzy-org-agent: initial prompt*"))
         (lzy/org-agent--prompt-result nil))
     (with-current-buffer buf
       (erase-buffer)
       (lzy/org-agent-prompt-mode)
+      (setq lzy/org-agent--prompt-cleanly-exiting nil)
+      (add-hook 'kill-buffer-hook
+                #'lzy/org-agent--prompt-on-kill nil t)
       (insert default)
       (goto-char (point-max)))
     (pop-to-buffer buf)
