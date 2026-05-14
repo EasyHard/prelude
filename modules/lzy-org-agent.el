@@ -495,6 +495,14 @@ If AGENT_CWD is unset, `default-directory' is used."
           (when (and binary (not (executable-find binary)))
             (user-error "Agent binary %S not on PATH (set AGENT_CMD on the heading or install the %s CLI)"
                         binary (plist-get plist :type))))
+        ;; Fresh launches: preview/edit the initial prompt before any
+        ;; window setup, so aborting (C-c C-k) leaves no orphan buffer.
+        ;; `recursive-edit' inside --read-initial-prompt blocks here.
+        ;; An abort signals quit and unwinds the whole command.
+        (unless (plist-get plist :initialized)
+          (let* ((default (lzy/org-agent--initial-prompt-default plist))
+                 (prompt (lzy/org-agent--read-initial-prompt default)))
+            (setq plist (plist-put plist :initial-prompt prompt))))
         ;; Pre-display the (about-to-be-created) buffer in DEST so
         ;; `--launch's display-buffer fallback doesn't fire and pick
         ;; a different window via `display-buffer-alist'.
