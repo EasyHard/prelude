@@ -2709,8 +2709,22 @@ state during clock-in."
 (add-hook 'org-after-todo-state-change-hook 'bh/mark-next-parent-tasks-todo  'append)
 (add-hook 'org-after-todo-state-change-hook 'add-clock-as-scheduled  'append)
 (add-hook 'org-clock-in-hook 'bh/mark-next-parent-tasks-todo 'append)
-(add-hook 'org-clock-in-hook 'org-save-all-org-buffers 'append)
-(add-hook 'org-clock-out-hook 'org-save-all-org-buffers 'append)
+
+(defun lzy/org-save-clocked-buffer ()
+  "Save only the buffer holding the (just-)clocked heading.
+Replaces `org-save-all-org-buffers' on clock-in/out so a clock
+event doesn't write every modified org buffer on disk."
+  (let ((m (or (and (boundp 'org-clock-hd-marker)
+                    (markerp org-clock-hd-marker)
+                    org-clock-hd-marker)
+               (and (markerp org-clock-marker) org-clock-marker))))
+    (when (and m (marker-buffer m))
+      (with-current-buffer (marker-buffer m)
+        (when (and buffer-file-name (buffer-modified-p))
+          (save-buffer))))))
+
+(add-hook 'org-clock-in-hook  'lzy/org-save-clocked-buffer 'append)
+(add-hook 'org-clock-out-hook 'lzy/org-save-clocked-buffer 'append)
 
 (setq org-startup-folded t)
 
