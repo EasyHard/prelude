@@ -2803,6 +2803,7 @@ event doesn't write every modified org buffer on disk."
 
 
 (require 'lzy-org-agent)
+(require 'lzy-org-timezone)
 
 (provide 'lzy-org)
 ;;; prelude-org.el ends here

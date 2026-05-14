@@ -13,7 +13,7 @@ as a property.
 A single master toggle controls the entire feature:
 
 ```elisp
-(defvar zy/org-tz-feature-enabled t)
+(defvar lzy/org-tz-feature-enabled t)
 ```
 
 When `nil`, all advice short-circuits to the original behavior and no
@@ -29,10 +29,10 @@ All code, variables, advice, and tests live in this single file.
 ## Configuration variables
 
 ```elisp
-(defvar zy/org-tz-feature-enabled t
+(defvar lzy/org-tz-feature-enabled t
   "Master toggle for the timezone feature.")
 
-(defvar zy/org-tz-alist
+(defvar lzy/org-tz-alist
   '(("PT"  . "America/Los_Angeles") ("PST" . "America/Los_Angeles") ("PDT" . "America/Los_Angeles")
     ("MT"  . "America/Denver")      ("MST" . "America/Denver")      ("MDT" . "America/Denver")
     ("CT"  . "America/Chicago")     ("CST" . "America/Chicago")     ("CDT" . "America/Chicago")
@@ -40,7 +40,7 @@ All code, variables, advice, and tests live in this single file.
     ("UTC" . "UTC") ("GMT" . "UTC"))
   "Abbreviation -> canonical IANA TZ name. Extend to add JST, CET, etc.")
 
-(defvar zy/org-tz-default-preference '("PT" "MT" "CT" "ET")
+(defvar lzy/org-tz-default-preference '("PT" "MT" "CT" "ET")
   "Preferred short-form tokens for the local TZ when no token is supplied.
 Searched in order; first whose canonical name matches the system local TZ wins.
 Falls back to a computed UTC+N token if no preference matches.")
@@ -51,18 +51,18 @@ Falls back to a computed UTC+N token if no preference matches.")
 Pure function — no side effects.
 
 ```elisp
-(defun zy/org-tz--strip (str)
+(defun lzy/org-tz--strip (str)
   "Return cons (CLEAN-STR . TZ-TOKEN-or-nil).
 Recognizes a TZ token at the START or END of STR, separated from the rest by
 whitespace. Tokens:
   - UTC[+-]N[:MM]
   - GMT[+-]N[:MM]
-  - Any car of `zy/org-tz-alist`
+  - Any car of `lzy/org-tz-alist`
 Abbreviations are matched longest-first (PST before PT). If both ends match,
 the prefix wins and the suffix is left untouched.")
 ```
 
-Regex is built at load time from `zy/org-tz-alist` so user-added entries are
+Regex is built at load time from `lzy/org-tz-alist` so user-added entries are
 picked up at the next reload.
 
 ## Capture state
@@ -70,9 +70,9 @@ picked up at the next reload.
 Two dynamic variables scope the parser advice:
 
 ```elisp
-(defvar zy/org-tz--capture-active nil
+(defvar lzy/org-tz--capture-active nil
   "Non-nil only while inside the schedule/deadline advice.")
-(defvar zy/org-tz--captured nil
+(defvar lzy/org-tz--captured nil
   "TZ token captured during the current schedule/deadline call.")
 ```
 
@@ -80,11 +80,11 @@ Two dynamic variables scope the parser advice:
 
 `:filter-args` advice on `org-read-date-analyze`:
 
-- If `zy/org-tz--capture-active` is `nil`, pass arguments through unchanged.
+- If `lzy/org-tz--capture-active` is `nil`, pass arguments through unchanged.
   This leaves `org-time-stamp`, `org-capture`, and other unrelated callers
   alone.
 - Otherwise: strip the TZ token off the `ans` argument, store the token in
-  `zy/org-tz--captured`, and return the cleaned argument list.
+  `lzy/org-tz--captured`, and return the cleaned argument list.
 
 Because `org-read-date-analyze` is invoked both by the live preview hook
 (`org-read-date-display`) and by the final submission, the mini-buffer
@@ -94,14 +94,14 @@ preview reflects the cleaned text automatically — no extra work required.
 
 `:around` advice on both `org-schedule` and `org-deadline`:
 
-1. If `zy/org-tz-feature-enabled` is `nil`, call the original and return.
-2. Bind `zy/org-tz--capture-active = t`, `zy/org-tz--captured = nil`.
+1. If `lzy/org-tz-feature-enabled` is `nil`, call the original and return.
+2. Bind `lzy/org-tz--capture-active = t`, `lzy/org-tz--captured = nil`.
 3. Call the original.
 4. If the call was a remove (prefix arg `'(4)`), delete the relevant
    property (`SCHEDULED_TZ` or `DEADLINE_TZ`) and return.
 5. Otherwise write the property:
-   - Value: `zy/org-tz--captured` if non-nil, else the local-default token
-     computed from `zy/org-tz-default-preference`.
+   - Value: `lzy/org-tz--captured` if non-nil, else the local-default token
+     computed from `lzy/org-tz-default-preference`.
 
 Two separate properties are used (`SCHEDULED_TZ` and `DEADLINE_TZ`) so that
 an item with both a schedule and a deadline in different zones preserves
@@ -113,9 +113,9 @@ default — the property always reflects the latest scheduling action.
 ## Local default resolution
 
 ```elisp
-(defun zy/org-tz--local-default-token ()
+(defun lzy/org-tz--local-default-token ()
   "Return preferred short-form token for the system local TZ, or a UTC+N
-fallback if no entry in `zy/org-tz-default-preference` matches.")
+fallback if no entry in `lzy/org-tz-default-preference` matches.")
 ```
 
 Resolved at property-write time, not cached, so the user can travel and
@@ -134,7 +134,7 @@ still get correct defaults.
 
 ## Testing
 
-ERT unit tests for `zy/org-tz--strip`:
+ERT unit tests for `lzy/org-tz--strip`:
 
 - suffix-only match
 - prefix-only match
