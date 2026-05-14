@@ -179,6 +179,24 @@ count as not-initialized."
           :buffer-name (lzy/org-agent--buffer-name type title)
           :marker (point-marker))))
 
+(defun lzy/org-agent--initial-prompt-default (plist)
+  "Return the proposed initial-prompt string for the heading at PLIST's :marker.
+Format: \"<title>\\n\\n<body>\" when the heading body (post-properties,
+post-logbook, before next heading) is non-empty; otherwise just \"<title>\".
+
+Never returns nil — the title is always available."
+  (let ((marker (plist-get plist :marker)))
+    (org-with-point-at marker
+      (org-back-to-heading t)
+      (let* ((title (org-get-heading t t t t))
+             (heading-end (save-excursion (outline-next-heading) (point))))
+        (org-end-of-meta-data t)
+        (let ((body (string-trim
+                     (buffer-substring-no-properties (point) heading-end))))
+          (if (string-empty-p body)
+              title
+            (concat title "\n\n" body)))))))
+
 (defun lzy/org-agent--splice-id (template id)
   "Replace the `:id' placeholder with ID (a string) inside TEMPLATE list."
   (mapcar (lambda (part) (if (eq part :id) id part)) template))
