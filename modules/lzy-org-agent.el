@@ -34,6 +34,14 @@
 ;;   pointing at ~/.claude/hooks/lzy-org-agent-hook.sh. Each event
 ;;   writes <STATE_DIR>/<session-id>.json; this module's file-notify
 ;;   watcher flips the org keyword AGNT <-> INPT accordingly.
+;;
+;; Initial prompt (fresh launches only):
+;;   When `lzy/org-agent-open' launches a fresh session (no
+;;   AGENT_INITIALIZED yet), a preview buffer
+;;   `*lzy-org-agent: initial prompt*' pops up pre-filled with the
+;;   heading's title and body. `C-c C-c' sends the contents as the
+;;   agent's first user message; `C-c C-k' aborts the launch entirely.
+;;   Resume launches skip this step.
 ;;;;;;;;;;;;;;;;;
 
 ;;; Code:
