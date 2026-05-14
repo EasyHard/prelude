@@ -205,26 +205,32 @@ Never returns nil — the title is always available."
   "Build the CLI argument list for a launch.
 
 ENTRY is the registry plist for the agent type.
-PLIST is the resolved item plist from `lzy/org-agent--at-point'.
+PLIST is the resolved item plist from `lzy/org-agent--at-point',
+optionally augmented with `:initial-prompt' for fresh launches.
 
 Picks the resume template if AGENT_INITIALIZED is true and a session id
-is known, otherwise the fresh-launch template. Splices the session id
-into the chosen template, then appends any AGENT_ARGS the user supplied
-on the heading."
+is known, otherwise the fresh-launch template. Splices the session id,
+appends any AGENT_ARGS the user supplied on the heading, and — only on
+fresh launches — appends `:initial-prompt' as the final positional arg
+when it is a non-empty string."
   (let* ((id (plist-get plist :session-id))
          (initialized (plist-get plist :initialized))
-         (template (if (and id initialized)
-                       (plist-get entry :launch-resume)
-                     (plist-get entry :launch-fresh))))
+         (fresh (not (and id initialized)))
+         (template (if fresh
+                       (plist-get entry :launch-fresh)
+                     (plist-get entry :launch-resume))))
     ;; Guard the corruption case: an item flagged initialized but with
     ;; no session id would splice nil into the template and trip
     ;; shell-quote-argument with a confusing wrong-type-argument error.
     (when (and (memq :id template) (not (stringp id)))
       (user-error "Agent item is initialized but has no AGENT_SESSION_ID"))
     (let ((args (lzy/org-agent--splice-id template id))
-          (extra (plist-get plist :args)))
+          (extra (plist-get plist :args))
+          (prompt (plist-get plist :initial-prompt)))
       (when extra
         (setq args (append args (split-string-and-unquote extra))))
+      (when (and fresh (stringp prompt) (not (string-empty-p prompt)))
+        (setq args (append args (list prompt))))
       args)))
 
 (defun lzy/org-agent--mark-initialized (marker)
