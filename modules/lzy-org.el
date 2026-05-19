@@ -780,12 +780,9 @@ so the contents are up to date."
   (save-selected-window
     (let ((display-buffer-alist
            (cons `(,(regexp-quote lzy/org-todo-sidebar-buffer-name)
-                   (display-buffer-in-side-window)
-                   (side . left)
-                   (slot . 0)
-                   (window-width . ,lzy/org-todo-sidebar-width)
-                   (window-parameters . ((no-delete-other-windows . t)
-                                         (no-other-window . t))))
+                   (display-buffer-in-direction)
+                   (direction . left)
+                   (window-width . ,lzy/org-todo-sidebar-width))
                  display-buffer-alist)))
       (if (get-buffer lzy/org-todo-sidebar-buffer-name)
           (progn
