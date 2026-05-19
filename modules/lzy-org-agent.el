@@ -332,10 +332,21 @@ the \"Saving file...\" echo so launches don't pollute the minibuffer."
       (let ((save-silently t))
         (save-buffer)))))
 
+(defun lzy/org-agent--sidebar-window-p (win)
+  "Return non-nil if WIN displays the ORG Todo sidebar buffer."
+  (and (window-live-p win)
+       (boundp 'lzy/org-todo-sidebar-buffer-name)
+       (string= (buffer-name (window-buffer win))
+                lzy/org-todo-sidebar-buffer-name)))
+
 (defun lzy/org-agent--mru-window ()
-  "Return an MRU non-sidebar window in the current frame, or nil."
-  (or (get-mru-window nil nil t t)   ; not-selected, no-other (skips sidebars)
-      (get-mru-window nil nil t)))
+  "Return an MRU non-selected, non-sidebar window in the current frame, or nil."
+  (car (sort (seq-filter
+              (lambda (w)
+                (and (not (eq w (selected-window)))
+                     (not (lzy/org-agent--sidebar-window-p w))))
+              (window-list nil 'no-mini))
+             (lambda (a b) (> (window-use-time a) (window-use-time b))))))
 
 (defun lzy/org-agent--disable-line-numbers ()
   "Turn off display-line-numbers-mode and linum-mode in agent buffers.
@@ -472,14 +483,27 @@ If AGENT_CWD is unset, `default-directory' is used."
                               (and proc (process-live-p proc)))))))
          (target-window (lzy/org-agent--mru-window)))
     ;; Pick the destination window: prefer the MRU non-sidebar window
-    ;; if it exists; otherwise fall back to the selected window when
-    ;; it's not dedicated (sidebar).  We force the buffer into this
-    ;; chosen window via `set-window-buffer' instead of relying on
-    ;; `display-buffer', which would consult `display-buffer-alist'
-    ;; and may pick a different window or split one.
+    ;; if it exists; reuse the selected window when it isn't the
+    ;; sidebar or otherwise dedicated; otherwise split the sidebar to
+    ;; create a fresh window on the right (mirrors `org-agenda-goto'
+    ;; when the agenda buffer is the only visible window).  We force
+    ;; the buffer into this chosen window via `set-window-buffer'
+    ;; instead of relying on `display-buffer', which would consult
+    ;; `display-buffer-alist' and may pick a different window or split
+    ;; one.
     (let ((dest (or target-window
-                    (and (not (window-dedicated-p (selected-window)))
-                         (selected-window)))))
+                    (and (not (lzy/org-agent--sidebar-window-p
+                               (selected-window)))
+                         (not (window-dedicated-p (selected-window)))
+                         (selected-window))
+                    (let* ((sidebar (selected-window))
+                           (sw (and (boundp 'lzy/org-todo-sidebar-width)
+                                    lzy/org-todo-sidebar-width))
+                           (new-size (and sw
+                                          (max window-min-width
+                                               (- (window-total-width sidebar)
+                                                  sw)))))
+                      (split-window sidebar new-size 'right)))))
       (cond
        (alive
         (cond
