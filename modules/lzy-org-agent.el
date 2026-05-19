@@ -34,6 +34,14 @@
 ;;   pointing at ~/.claude/hooks/lzy-org-agent-hook.sh. Each event
 ;;   writes <STATE_DIR>/<session-id>.json; this module's file-notify
 ;;   watcher flips the org keyword AGNT <-> INPT accordingly.
+;;
+;; Initial prompt (fresh launches only):
+;;   When `lzy/org-agent-open' launches a fresh session (no
+;;   AGENT_INITIALIZED yet), a preview buffer
+;;   `*lzy-org-agent: initial prompt*' pops up pre-filled with the
+;;   heading's title and body. `C-c C-c' sends the contents as the
+;;   agent's first user message; `C-c C-k' aborts the launch entirely.
+;;   Resume launches skip this step.
 ;;;;;;;;;;;;;;;;;
 
 ;;; Code:
@@ -179,6 +187,102 @@ count as not-initialized."
           :buffer-name (lzy/org-agent--buffer-name type title)
           :marker (point-marker))))
 
+(defun lzy/org-agent--initial-prompt-default (plist)
+  "Return the proposed initial-prompt string for the heading at PLIST's :marker.
+Format: \"<title>\\n\\n<body>\" when the heading body (post-properties,
+post-logbook, before next heading) is non-empty; otherwise just \"<title>\".
+
+Never returns nil — the title is always available."
+  (let ((marker (plist-get plist :marker)))
+    (org-with-point-at marker
+      (org-back-to-heading t)
+      (let* ((title (org-get-heading t t t t))
+             (heading-end (save-excursion (outline-next-heading) (point))))
+        (org-end-of-meta-data t)
+        (let ((body (string-trim
+                     (buffer-substring-no-properties (point) heading-end))))
+          (if (string-empty-p body)
+              title
+            (concat title "\n\n" body)))))))
+
+;; ---------------------------------------------------------------------------
+;; Initial-prompt preview/edit buffer
+;;
+;; On fresh launches, pop a temp buffer pre-filled with the heading's
+;; title+body so the user can review and edit before the agent sees it.
+;; C-c C-c submits; C-c C-k aborts the launch (signals `quit', which
+;; unwinds `lzy/org-agent-open' cleanly — no agent buffer is created
+;; because the prompt-read happens before any window setup).
+
+(defvar lzy/org-agent--prompt-result nil
+  "Dynamic let-binding consumed by `lzy/org-agent--read-initial-prompt'.
+Set by the C-c C-c handler before exiting the recursive edit.")
+
+(defvar-local lzy/org-agent--prompt-cleanly-exiting nil
+  "Non-nil while `--prompt-finalize'/`--prompt-abort' tear down the
+buffer themselves, so the buffer-local `kill-buffer-hook' escape
+doesn't double-fire on the normal C-c C-c / C-c C-k paths.")
+
+(defvar lzy/org-agent-prompt-mode-map
+  (let ((m (make-sparse-keymap)))
+    (define-key m (kbd "C-c C-c") #'lzy/org-agent--prompt-finalize)
+    (define-key m (kbd "C-c C-k") #'lzy/org-agent--prompt-abort)
+    m)
+  "Keymap for `lzy/org-agent-prompt-mode'.")
+
+(define-derived-mode lzy/org-agent-prompt-mode text-mode "Agent-Prompt"
+  "Mode for the initial-prompt preview/edit buffer.
+C-c C-c sends the buffer contents as the agent's initial prompt.
+C-c C-k aborts the launch."
+  (setq header-line-format
+        "Initial prompt for new agent session.  C-c C-c: send  |  C-c C-k: abort"))
+
+(defun lzy/org-agent--prompt-on-kill ()
+  "Buffer-local kill-buffer-hook for the prompt buffer.
+If the buffer is killed externally (not via C-c C-c / C-c C-k), abort
+the recursive edit so the user isn't stranded."
+  (unless lzy/org-agent--prompt-cleanly-exiting
+    (abort-recursive-edit)))
+
+(defun lzy/org-agent--prompt-finalize ()
+  "Capture buffer contents, kill the buffer, exit recursive edit."
+  (interactive)
+  (setq lzy/org-agent--prompt-result
+        (string-trim (buffer-substring-no-properties (point-min) (point-max))))
+  (setq lzy/org-agent--prompt-cleanly-exiting t)
+  (let ((kill-buffer-query-functions nil))
+    (kill-buffer (current-buffer)))
+  (exit-recursive-edit))
+
+(defun lzy/org-agent--prompt-abort ()
+  "Kill the prompt buffer and abort the launch via `quit'."
+  (interactive)
+  (setq lzy/org-agent--prompt-cleanly-exiting t)
+  (let ((kill-buffer-query-functions nil))
+    (kill-buffer (current-buffer)))
+  ;; `abort-recursive-edit' signals quit which propagates up through
+  ;; `lzy/org-agent-open' — caller doesn't need to branch on a return value.
+  (abort-recursive-edit))
+
+(defun lzy/org-agent--read-initial-prompt (default)
+  "Pop a preview/edit buffer with DEFAULT pre-filled; return user's text.
+Blocks on `recursive-edit'. On C-c C-c returns the trimmed buffer
+contents (possibly empty). On C-c C-k — or if the user kills the
+prompt buffer externally — signals `quit'."
+  (let ((buf (get-buffer-create "*lzy-org-agent: initial prompt*"))
+        (lzy/org-agent--prompt-result nil))
+    (with-current-buffer buf
+      (erase-buffer)
+      (lzy/org-agent-prompt-mode)
+      (setq lzy/org-agent--prompt-cleanly-exiting nil)
+      (add-hook 'kill-buffer-hook
+                #'lzy/org-agent--prompt-on-kill nil t)
+      (insert default)
+      (goto-char (point-max)))
+    (pop-to-buffer buf)
+    (recursive-edit)
+    lzy/org-agent--prompt-result))
+
 (defun lzy/org-agent--splice-id (template id)
   "Replace the `:id' placeholder with ID (a string) inside TEMPLATE list."
   (mapcar (lambda (part) (if (eq part :id) id part)) template))
@@ -187,26 +291,32 @@ count as not-initialized."
   "Build the CLI argument list for a launch.
 
 ENTRY is the registry plist for the agent type.
-PLIST is the resolved item plist from `lzy/org-agent--at-point'.
+PLIST is the resolved item plist from `lzy/org-agent--at-point',
+optionally augmented with `:initial-prompt' for fresh launches.
 
 Picks the resume template if AGENT_INITIALIZED is true and a session id
-is known, otherwise the fresh-launch template. Splices the session id
-into the chosen template, then appends any AGENT_ARGS the user supplied
-on the heading."
+is known, otherwise the fresh-launch template. Splices the session id,
+appends any AGENT_ARGS the user supplied on the heading, and — only on
+fresh launches — appends `:initial-prompt' as the final positional arg
+when it is a non-empty string."
   (let* ((id (plist-get plist :session-id))
          (initialized (plist-get plist :initialized))
-         (template (if (and id initialized)
-                       (plist-get entry :launch-resume)
-                     (plist-get entry :launch-fresh))))
+         (fresh (not (and id initialized)))
+         (template (if fresh
+                       (plist-get entry :launch-fresh)
+                     (plist-get entry :launch-resume))))
     ;; Guard the corruption case: an item flagged initialized but with
     ;; no session id would splice nil into the template and trip
     ;; shell-quote-argument with a confusing wrong-type-argument error.
     (when (and (memq :id template) (not (stringp id)))
       (user-error "Agent item is initialized but has no AGENT_SESSION_ID"))
     (let ((args (lzy/org-agent--splice-id template id))
-          (extra (plist-get plist :args)))
+          (extra (plist-get plist :args))
+          (prompt (plist-get plist :initial-prompt)))
       (when extra
         (setq args (append args (split-string-and-unquote extra))))
+      (when (and fresh (stringp prompt) (not (string-empty-p prompt)))
+        (setq args (append args (list prompt))))
       args)))
 
 (defun lzy/org-agent--mark-initialized (marker)
@@ -393,6 +503,14 @@ If AGENT_CWD is unset, `default-directory' is used."
           (when (and binary (not (executable-find binary)))
             (user-error "Agent binary %S not on PATH (set AGENT_CMD on the heading or install the %s CLI)"
                         binary (plist-get plist :type))))
+        ;; Fresh launches: preview/edit the initial prompt before any
+        ;; window setup, so aborting (C-c C-k) leaves no orphan buffer.
+        ;; `recursive-edit' inside --read-initial-prompt blocks here.
+        ;; An abort signals quit and unwinds the whole command.
+        (unless (plist-get plist :initialized)
+          (let* ((default (lzy/org-agent--initial-prompt-default plist))
+                 (prompt (lzy/org-agent--read-initial-prompt default)))
+            (setq plist (plist-put plist :initial-prompt prompt))))
         ;; Pre-display the (about-to-be-created) buffer in DEST so
         ;; `--launch's display-buffer fallback doesn't fire and pick
         ;; a different window via `display-buffer-alist'.

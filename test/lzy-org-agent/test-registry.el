@@ -10,8 +10,10 @@
   (let ((entry (cdr (assq 'claude lzy/org-agent-types))))
     (should (equal (plist-get entry :binary) "claude"))
     (should (eq (plist-get entry :pre-fill-id) t))
-    (should (equal (plist-get entry :launch-fresh) '("--session-id" :id)))
-    (should (equal (plist-get entry :launch-resume) '("--resume" :id)))
+    (should (equal (plist-get entry :launch-fresh)
+                   '("--session-id" :id "--dangerously-skip-permissions")))
+    (should (equal (plist-get entry :launch-resume)
+                   '("--resume" :id "--dangerously-skip-permissions")))
     (should (eq (plist-get entry :status-watcher) t))))
 
 (ert-deftest lzy-org-agent-types-codex-fields ()
