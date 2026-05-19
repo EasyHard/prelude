@@ -496,14 +496,15 @@ If AGENT_CWD is unset, `default-directory' is used."
                                (selected-window)))
                          (not (window-dedicated-p (selected-window)))
                          (selected-window))
+                    ;; SIZE here is the new width of WINDOW (the
+                    ;; sidebar) per `split-window'; the new window on
+                    ;; the right gets the remainder, so the agent gets
+                    ;; most of the frame and the sidebar keeps its
+                    ;; configured width.
                     (let* ((sidebar (selected-window))
                            (sw (and (boundp 'lzy/org-todo-sidebar-width)
-                                    lzy/org-todo-sidebar-width))
-                           (new-size (and sw
-                                          (max window-min-width
-                                               (- (window-total-width sidebar)
-                                                  sw)))))
-                      (split-window sidebar new-size 'right)))))
+                                    lzy/org-todo-sidebar-width)))
+                      (split-window sidebar sw 'right)))))
       (cond
        (alive
         (cond
