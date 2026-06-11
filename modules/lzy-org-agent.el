@@ -187,10 +187,21 @@ count as not-initialized."
           :buffer-name (lzy/org-agent--buffer-name type title)
           :marker (point-marker))))
 
+(defun lzy/org-agent--strip-planning-lines (s)
+  "Remove planning-style lines (CLOSED:/SCHEDULED:/DEADLINE: …) from S.
+`org-end-of-meta-data' handles the standard planning line right after
+the heading, but planning timestamps can also leak into the body —
+e.g. when refile leaves a CLOSED: line behind, or the file was
+hand-edited so planning sits after the property drawer. This is a
+defensive scrub so they never reach the agent's initial prompt."
+  (replace-regexp-in-string
+   "^[ \t]*\\(?:CLOSED\\|SCHEDULED\\|DEADLINE\\):.*\n?" "" s))
+
 (defun lzy/org-agent--initial-prompt-default (plist)
   "Return the proposed initial-prompt string for the heading at PLIST's :marker.
 Format: \"<title>\\n\\n<body>\" when the heading body (post-properties,
-post-logbook, before next heading) is non-empty; otherwise just \"<title>\".
+post-logbook, post-planning, before next heading) is non-empty;
+otherwise just \"<title>\".
 
 Never returns nil — the title is always available."
   (let ((marker (plist-get plist :marker)))
@@ -200,7 +211,8 @@ Never returns nil — the title is always available."
              (heading-end (save-excursion (outline-next-heading) (point))))
         (org-end-of-meta-data t)
         (let ((body (string-trim
-                     (buffer-substring-no-properties (point) heading-end))))
+                     (lzy/org-agent--strip-planning-lines
+                      (buffer-substring-no-properties (point) heading-end)))))
           (if (string-empty-p body)
               title
             (concat title "\n\n" body)))))))

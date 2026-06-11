@@ -72,6 +72,42 @@ Child body should not appear
            (s (lzy/org-agent--initial-prompt-default plist)))
       (should (equal s "Foo\n\nParent body")))))
 
+(ert-deftest lzy-org-agent-initial-prompt-default-strips-planning-in-body ()
+  "Planning-style lines (CLOSED:/SCHEDULED:/DEADLINE:) that end up in
+the body — e.g. after a refile leaves CLOSED: behind, or planning
+appears after the property drawer — must be stripped from the prompt."
+  (lzy-org-agent--with-temp-org
+      "* AGNT Foo :AGENT:
+:PROPERTIES:
+:AGENT_TYPE: claude
+:AGENT_CWD: ~/tmp
+:END:
+CLOSED: [2026-05-13 Wed]
+SCHEDULED: <2026-05-15 Fri>
+DEADLINE: <2026-05-20 Wed>
+Real body line
+"
+    (let* ((plist (lzy/org-agent--at-point))
+           (s (lzy/org-agent--initial-prompt-default plist)))
+      (should (equal s "Foo\n\nReal body line")))))
+
+(ert-deftest lzy-org-agent-initial-prompt-default-keeps-prose-mentions ()
+  "Body lines that contain DEADLINE/SCHEDULED/CLOSED as part of prose
+(not at line start followed by `:') must NOT be stripped."
+  (lzy-org-agent--with-temp-org
+      "* AGNT Foo :AGENT:
+:PROPERTIES:
+:AGENT_TYPE: claude
+:AGENT_CWD: ~/tmp
+:END:
+The DEADLINE for this is tight
+We need to handle the CLOSED state
+"
+    (let* ((plist (lzy/org-agent--at-point))
+           (s (lzy/org-agent--initial-prompt-default plist)))
+      (should (equal s
+                     "Foo\n\nThe DEADLINE for this is tight\nWe need to handle the CLOSED state")))))
+
 (ert-deftest lzy-org-agent-build-cli-args-appends-initial-prompt-fresh ()
   (let* ((entry (cdr (assq 'claude lzy/org-agent-types)))
          (plist '(:type claude :session-id "sid-1" :initialized nil
