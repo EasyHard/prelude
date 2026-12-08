@@ -2954,9 +2954,13 @@ With prefix N, move N buffers backward."
   "Mark the :AGENT: item of the current agent buffer DONE and close it.
 Marking DONE runs `lzy/org-agent-done-hook', which by default shuts the
 session down via `lzy/org-agent-done-close-buffer'; if that function
-was removed from the hook, the session is shut down here instead."
+was removed from the hook, the session is shut down here instead.
+The window then moves to the next agent buffer and the clock follows
+it, so the clocked task (and anything showing it, such as the
+sketchybar item) names the session now on screen."
   (interactive)
-  (let ((marker (lzy/org-agent--marker-for-buffer (current-buffer))))
+  (let ((buffer (current-buffer))
+        (marker (lzy/org-agent--marker-for-buffer (current-buffer))))
     (unless marker
       (user-error "No :AGENT: item found for buffer %s" (buffer-name)))
     (let ((plist (org-with-point-at marker (lzy/org-agent--at-point))))
@@ -2966,6 +2970,10 @@ was removed from the hook, the session is shut down here instead."
           (let ((save-silently t)) (save-buffer))))
       (unless (memq #'lzy/org-agent-done-close-buffer lzy/org-agent-done-hook)
         (lzy/org-agent--kill-session plist))
+      (let ((bufs (lzy/org-agent--session-buffers)))
+        (when (and (eq (window-buffer) buffer) (cdr bufs))
+          (with-current-buffer buffer
+            (lzy/org-agent--cycle-in bufs 1))))
       (message "Marked DONE and closing: %s" (plist-get plist :buffer-name)))))
 
 ;; ---------------------------------------------------------------------------

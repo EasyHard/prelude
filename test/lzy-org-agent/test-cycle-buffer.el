@@ -100,6 +100,30 @@
       (when-let* ((b (find-buffer-visiting tmp))) (kill-buffer b))
       (delete-file tmp))))
 
+(ert-deftest lzy-org-agent-done-current-buffer-moves-clock-to-next-buffer ()
+  (let ((tmp (make-temp-file "lzy-org-agent-test-" nil ".org")))
+    (unwind-protect
+        (progn
+          (with-temp-file tmp
+            (insert "* INPT Wait A :AGENT:\n:PROPERTIES:\n:AGENT_TYPE: copilot\n:AGENT_SESSION_ID: id-a\n:END:\n"
+                    "* INPT Wait B :AGENT:\n:PROPERTIES:\n:AGENT_TYPE: copilot\n:AGENT_SESSION_ID: id-b\n:END:\n"))
+          (let ((org-todo-keywords '((sequence "AGNT(g)" "INPT(p)" "|" "DONE")))
+                (org-agenda-files (list tmp))
+                (lzy/org-agent--marker-cache nil)
+                (lzy/org-agent-done-hook nil)
+                (clocked nil))
+            (lzy-org-agent-test--with-agent-buffers
+                '("*agent:copilot:Wait A*" "*agent:copilot:Wait B*")
+              (cl-letf (((symbol-function 'lzy/org-agent--kill-session) #'ignore)
+                        ((symbol-function 'lzy/org-agent--clock-for-buffer)
+                         (lambda (b) (push (buffer-name b) clocked))))
+                (switch-to-buffer "*agent:copilot:Wait A*")
+                (lzy/org-agent-done-current-buffer)
+                (should (equal (buffer-name (window-buffer)) "*agent:copilot:Wait B*"))
+                (should (equal clocked '("*agent:copilot:Wait B*")))))))
+      (when-let* ((b (find-buffer-visiting tmp))) (kill-buffer b))
+      (delete-file tmp))))
+
 (ert-deftest lzy-org-agent-done-current-buffer-errors-without-item ()
   (let ((org-agenda-files nil)
         (lzy/org-agent--marker-cache nil))
