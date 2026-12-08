@@ -68,6 +68,10 @@
 ;;   Local Copilot sessions get the same AGNT <-> INPT flip from a timer
 ;;   that tails ~/.copilot/session-state/<id>/events.jsonl: a finished
 ;;   turn or an open `ask_user' call means INPT.
+;;   Sessions on the hc backend take their state from `hc events'
+;;   instead: the program's own status report (working -> AGNT; idle,
+;;   done, blocked or error -> INPT) for any terminal labelled
+;;   org_session=<AGENT_SESSION_ID>, local or on an added machine.
 ;;
 ;; Initial prompt (fresh launches only):
 ;;   When `lzy/org-agent-open' launches a fresh session (no
@@ -1174,6 +1178,9 @@ executable."
 
 (defvar-local lzy/org-agent--hc-name nil
   "Name of the hc terminal this agent buffer is attached to, or nil.")
+
+(defvar lzy/org-agent--hc-reported (make-hash-table :test #'equal)
+  "AGENT_SESSION_IDs whose AGNT/INPT state comes from hc status events.")
 
 (defun lzy/org-agent--hc-local-p (plist)
   "Non-nil if PLIST's session uses the hc backend."
@@ -2439,7 +2446,10 @@ Only AGNT/INPT headings are touched, so DONE and other keywords stay."
           (let ((m (cdr entry)))
             (when (and (lzy/org-agent--live-marker-p m)
                        (equal (org-entry-get m "AGENT_TYPE" t) "copilot")
-                       (not (org-entry-get m "AGENT_HOST" t)))
+                       (not (org-entry-get m "AGENT_HOST" t))
+                       ;; hc reports this session's status itself.
+                       (not (gethash (car entry)
+                                     lzy/org-agent--hc-reported)))
               (lzy/org-agent--copilot-apply (car entry) m)))))
     (error (message "lzy-org-agent copilot poll: %S" err))))
 
@@ -2454,6 +2464,140 @@ Only AGNT/INPT headings are touched, so DONE and other keywords stay."
                              #'lzy/org-agent--copilot-poll))))
 
 (lzy/org-agent--start-copilot-poller)
+
+;; ---------------------------------------------------------------------------
+;; hc status: `hc events' -> org keyword
+;;
+;; Terminals started by the hc backend carry the label org_session=<id>.
+;; One `hc events --json' process follows every terminal, including those
+;; on machines added with `hc machine add'.  The program's own status
+;; report (OSC 7501) flips the item's heading: working -> AGNT, and idle,
+;; done, blocked or error -> INPT once it has held for
+;; `lzy/org-agent-hc-settle-seconds'.  Only AGNT/INPT headings change.
+;; Sessions with an hc status are skipped by the events.jsonl poller.
+
+(defcustom lzy/org-agent-hc-settle-seconds 2
+  "Seconds a non-working hc status must hold before the item flips to INPT.
+Autopilot can report a turn end immediately followed by the next turn;
+waiting avoids flickering to INPT in between."
+  :type 'number
+  :group 'lzy/org-agent)
+
+(defvar lzy/org-agent--hc-events-proc nil
+  "The `hc events' process feeding item states, or nil.")
+
+(defvar lzy/org-agent--hc-sessions (make-hash-table :test #'equal)
+  "hc terminal address -> AGENT_SESSION_ID from its org_session label.")
+
+(defvar lzy/org-agent--hc-pending (make-hash-table :test #'equal)
+  "AGENT_SESSION_ID -> timer that will apply a settling INPT.")
+
+(defun lzy/org-agent--hc-keyword (status)
+  "Return the org keyword for hc STATUS (an alist), or nil."
+  (pcase (alist-get 'state status)
+    ("working" "AGNT")
+    ((or "idle" "done" "blocked" "error") "INPT")))
+
+(defun lzy/org-agent--hc-apply (session-id keyword)
+  "Set the AGNT/INPT heading of SESSION-ID to KEYWORD."
+  (remhash session-id lzy/org-agent--hc-pending)
+  (condition-case err
+      (let ((marker (lzy/org-agent--marker-for-session session-id)))
+        (when (and marker
+                   (member (org-with-point-at marker (org-get-todo-state))
+                           '("AGNT" "INPT")))
+          (lzy/org-agent--apply-state session-id keyword)))
+    (error (message "lzy-org-agent hc status: %S" err))))
+
+(defun lzy/org-agent--hc-set-state (session-id keyword)
+  "Record that hc reports SESSION-ID and move its heading toward KEYWORD.
+AGNT applies at once; INPT applies after `lzy/org-agent-hc-settle-seconds'
+unless a working report arrives first."
+  (puthash session-id t lzy/org-agent--hc-reported)
+  (when-let* ((timer (gethash session-id lzy/org-agent--hc-pending)))
+    (cancel-timer timer)
+    (remhash session-id lzy/org-agent--hc-pending))
+  (if (equal keyword "INPT")
+      (puthash session-id
+               (run-at-time lzy/org-agent-hc-settle-seconds nil
+                            #'lzy/org-agent--hc-apply session-id keyword)
+               lzy/org-agent--hc-pending)
+    (lzy/org-agent--hc-apply session-id keyword)))
+
+(defun lzy/org-agent--hc-note-terminal (address terminal)
+  "Map ADDRESS to the org_session label in TERMINAL data; return the ID."
+  (when-let* ((session-id (alist-get 'org_session
+                                     (alist-get 'labels terminal))))
+    (puthash address session-id lzy/org-agent--hc-sessions)
+    session-id))
+
+(defun lzy/org-agent--hc-handle (message)
+  "Apply one decoded `hc events' MESSAGE: a snapshot or an event."
+  (if (assq 'terminals message)
+      (dolist (terminal (alist-get 'terminals message))
+        (let ((session-id (lzy/org-agent--hc-note-terminal
+                           (alist-get 'address terminal) terminal)))
+          (when-let* ((session-id)
+                      ((equal (alist-get 'state terminal) "live"))
+                      (keyword (lzy/org-agent--hc-keyword
+                                (alist-get 'status terminal))))
+            (lzy/org-agent--hc-set-state session-id keyword))))
+    (let* ((params (alist-get 'params message))
+           (address (alist-get 'terminal params))
+           (data (alist-get 'data params)))
+      (when (assq 'labels data)
+        (lzy/org-agent--hc-note-terminal address data))
+      (pcase (alist-get 'type params)
+        ("status"
+         (when-let* ((session-id (gethash address lzy/org-agent--hc-sessions))
+                     (keyword (lzy/org-agent--hc-keyword
+                               (alist-get 'status data))))
+           (lzy/org-agent--hc-set-state session-id keyword)))
+        ((or "finished" "removed")
+         (when-let* ((session-id (gethash address lzy/org-agent--hc-sessions)))
+           (remhash session-id lzy/org-agent--hc-reported))
+         (remhash address lzy/org-agent--hc-sessions))))))
+
+(defun lzy/org-agent--hc-events-filter (proc output)
+  "Decode the complete JSON lines in OUTPUT from `hc events' PROC."
+  (let ((text (concat (process-get proc :partial) output))
+        (start 0))
+    (while (string-match "\n" text start)
+      (let ((line (substring text start (match-beginning 0))))
+        (setq start (match-end 0))
+        (unless (string-empty-p line)
+          (condition-case err
+              (lzy/org-agent--hc-handle
+               (json-parse-string line :object-type 'alist
+                                  :array-type 'list :null-object nil))
+            (error (message "lzy-org-agent hc events: %S" err))))))
+    (process-put proc :partial (substring text start))))
+
+(defun lzy/org-agent--hc-events-sentinel (proc _event)
+  "Restart `hc events' ten seconds after PROC ends, unless it was stopped."
+  (unless (or (process-live-p proc) (process-get proc :stopped))
+    (run-at-time 10 nil #'lzy/org-agent--start-hc-events)))
+
+(defun lzy/org-agent--start-hc-events ()
+  "Start (or restart) the `hc events' process for the hc backend.
+Does nothing in batch Emacs or when the hc backend is not in use."
+  (when (process-live-p lzy/org-agent--hc-events-proc)
+    (process-put lzy/org-agent--hc-events-proc :stopped t)
+    (delete-process lzy/org-agent--hc-events-proc))
+  (clrhash lzy/org-agent--hc-sessions)
+  (setq lzy/org-agent--hc-events-proc
+        (and (not noninteractive)
+             (eq lzy/org-agent-local-backend 'hc)
+             (file-executable-p lzy/org-agent-hc-program)
+             (make-process :name "lzy-org-agent-hc-events"
+                           :command (list lzy/org-agent-hc-program
+                                          "events" "--json")
+                           :connection-type 'pipe
+                           :noquery t
+                           :filter #'lzy/org-agent--hc-events-filter
+                           :sentinel #'lzy/org-agent--hc-events-sentinel))))
+
+(lzy/org-agent--start-hc-events)
 
 ;; ---------------------------------------------------------------------------
 ;; Codex post-launch UUID capture
