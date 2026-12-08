@@ -1,5 +1,6 @@
 ;;; test-at-point.el -*- lexical-binding: t -*-
 (require 'ert)
+(require 'org-agenda)
 (require 'lzy-org-agent)
 
 (defmacro lzy-org-agent--with-temp-org (text &rest body)
@@ -153,5 +154,86 @@ would unbalance the `*agent:…*' wrappers and confuse buffer matching."
 "
     (should (equal (plist-get (lzy/org-agent--at-point) :buffer-name)
                    "*agent:claude:Build _thing_*"))))
+
+(ert-deftest lzy-org-agent-inherit-from-anchor-uses-drawer-property ()
+  (lzy-org-agent--with-temp-org
+      "* TODO Parent
+:PROPERTIES:
+:AGENT_CWD: /tmp/project
+:END:
+** TODO Child
+:PROPERTIES:
+:AGENT_CWD: /tmp/item
+:END:
+"
+    (goto-char (point-min))
+    (re-search-forward "^\\*\\* ")
+    (beginning-of-line)
+    (let ((lzy/--agenda-capture-anchor (point-marker)))
+      (unwind-protect
+          (progn
+            (should (equal (lzy/org-agent--inherit-from-anchor "AGENT_CWD")
+                           "/tmp/item"))
+            (org-entry-delete (point) "AGENT_CWD")
+            (should (equal (lzy/org-agent--inherit-from-anchor "AGENT_CWD")
+                           "/tmp/project")))
+        (set-marker lzy/--agenda-capture-anchor nil)))))
+
+(ert-deftest lzy-org-agent-inherit-from-anchor-uses-file-default ()
+  (with-temp-buffer
+    (insert "#+PROPERTY: AGENT_CWD /tmp/file-wide
+* TODO Parent
+** TODO Child
+")
+    (org-mode)
+    (goto-char (point-min))
+    (re-search-forward "^\\*\\* ")
+    (beginning-of-line)
+    (let ((lzy/--agenda-capture-anchor (point-marker)))
+      (unwind-protect
+          (progn
+            (should (equal (lzy/org-agent--inherit-from-anchor "AGENT_CWD")
+                           "/tmp/file-wide"))
+            (org-entry-put (point) "AGENT_CWD" "/tmp/item")
+            (should (equal (lzy/org-agent--inherit-from-anchor "AGENT_CWD")
+                           "/tmp/item")))
+        (set-marker lzy/--agenda-capture-anchor nil)))))
+
+(ert-deftest lzy-org-agent-open-follows-agenda-marker ()
+  "The public open command must work when invoked directly in an agenda."
+  (let ((source (generate-new-buffer " *org-agent-source*"))
+        (agenda (generate-new-buffer " *org-agent-agenda*"))
+        marker
+        seen)
+    (unwind-protect
+        (progn
+          (with-current-buffer source
+            (org-mode)
+            (insert "* TODO Source\n")
+            (goto-char (point-min))
+            (setq marker (point-marker)))
+          (with-current-buffer agenda
+            (org-agenda-mode)
+            (let ((inhibit-read-only t))
+              (erase-buffer)
+              (insert "Source\n")
+              (put-text-property (point-min) (1- (point-max))
+                                 'org-marker marker))
+            (goto-char (point-min))
+            (catch 'captured
+              (cl-letf (((symbol-function 'lzy/org-agent--promote-heading)
+                         (lambda ()
+                           (setq seen
+                                 (list (current-buffer)
+                                       (point)
+                                       (org-at-heading-p)))
+                           (throw 'captured nil))))
+                (lzy/org-agent-open))))
+          (should (eq (nth 0 seen) source))
+          (should (= (nth 1 seen) (marker-position marker)))
+          (should (nth 2 seen)))
+      (when marker (set-marker marker nil))
+      (kill-buffer source)
+      (kill-buffer agenda))))
 
 (provide 'test-at-point)

@@ -65,20 +65,34 @@ into the agent state machine.
 ### Properties
 
 Stored in the org `:PROPERTIES:` drawer. `AGENT_TYPE`, `AGENT_CWD`,
-`AGENT_CMD`, `AGENT_ARGS`, `AGENT_HOST` are added to
+`AGENT_CMD`, `AGENT_ARGS`, `AGENT_HOST`, `AGENT_AHP_HOST` are added to
 `org-use-property-inheritance` so child items inherit from a project parent.
 `AGENT_SESSION_ID` and `AGENT_INITIALIZED` are **not** inheritable — each
 agent item owns its own session.
 
 | Property             | Inheritable | Example                        | Notes                                                      |
 | -------------------- | ----------- | ------------------------------ | ---------------------------------------------------------- |
-| `AGENT_TYPE`         | yes         | `claude`, `codex`              | Selects launcher from registry                             |
-| `AGENT_CWD`          | yes         | `~/Projects/foo`               | Working directory; `expand-file-name`d on launch           |
+| `AGENT_TYPE`         | yes         | `claude`, `codex`, `copilot-ahp` | Selects launcher from registry                           |
+| `AGENT_CWD`          | yes         | `~/Projects/foo`               | Local working directory; with `AGENT_HOST`, an absolute host-native path; unused by `copilot-ahp` (the session runs in the host's directory) |
 | `AGENT_CMD`          | yes         | `claude`                       | Override binary path; defaults from `AGENT_TYPE`           |
 | `AGENT_ARGS`         | yes         | `--model sonnet-4-6`           | Extra CLI args appended after the resume/session flag      |
-| `AGENT_SESSION_ID`   | no          | `0f9c4e21-…`                   | Pre-filled at capture time for Claude; captured post-launch for Codex |
+| `AGENT_SESSION_ID`   | no          | `0f9c4e21-…`                   | Pre-filled at capture time for Claude; captured post-launch for Codex and `copilot-ahp` |
 | `AGENT_INITIALIZED`  | no          | `t`                            | Set after the first successful launch                      |
-| `AGENT_HOST`         | yes         | (unset = local)                | Reserved for future TRAMP/SSH support                      |
+| `AGENT_HOST`         | yes         | (unset = local)                | SSH host for Copilot: POSIX+tmux or Windows PowerShell+psmux |
+| `AGENT_AHP_HOST`     | yes         | `devbox-host`                  | `copilot-ahp` only: SSH alias of the AHP host. Creating a Copilot item asks "Run on": `local` makes a `copilot` item, a devbox (from `~/.devbox/port-mapping.json`, or any alias) makes a `copilot-ahp` item with no `AGENT_CWD`; the default is the previous answer |
+
+`copilot-ahp` runs `copilot --experimental --environment <id>` locally with
+the same approval and model flags as `copilot`. The environment ID comes
+from an in-memory table keyed by `AGENT_AHP_HOST`; on a miss Emacs reads it
+over SSH from the newest `registered with Mission Control {"env_id":…}` line
+in the host's `~/.copilot/logs`, which leaves the host's sessions alone. If
+the client exits with "Environment '…' no longer exists", the ID is looked
+up again and, when it changed, the launch is retried once. The host
+ignores `--session-id` and `--model` when it creates a session, so a fresh
+launch logs to a temporary `--log-dir`, reads the session ID from the
+`relay createSession` line, writes it to `AGENT_SESSION_ID`, and then types
+`/model <model>` and the initial prompt. Later opens pass `--resume <id>`;
+the model is kept with the session on the host.
 
 ### State file
 
@@ -238,20 +252,45 @@ Helper (non-interactive): `lzy/org-agent--at-point` returns a plist of
 resolved `(:type :cwd :session-id :args :buffer-name :initialized)` for use
 by every interactive command.
 
-## Future ssh+tmux extension (not in v1)
+## SSH-backed Copilot sessions
 
-The `AGENT_HOST` property is reserved. When set, the watcher path becomes
-TRAMP-prefixed (`/ssh:host:~/.emacs.d/var/org-agent/`); Emacs's
-`file-notify-add-watch` accepts TRAMP and spawns `inotifywait`/`gio monitor`
-on the remote over the existing SSH connection — no extra ports or reverse
-tunnels. The hook script is installed on the remote at the same conventional
-path. Disconnect/reconnect handling: re-`stat` the state files on resume.
+For Copilot items, `AGENT_HOST` selects an SSH host and `AGENT_CWD` holds
+an absolute path on that host. Emacs detects the host's SSH login shell
+once per session (`echo LZYPOSIX$0`: POSIX shells print their name after
+the marker, PowerShell prints nothing) and picks a backend:
+
+- **POSIX + tmux:** capture/promotion browses the host through TRAMP. A
+  detached tmux session runs the agent.
+- **Windows PowerShell + psmux:** TRAMP needs a POSIX shell, so the
+  folder is typed as a Windows path (e.g. `C:\src\repo`). Scripts are
+  sent as base64 UTF-8 on stdin (`$input`; `[Console]::In` blocks under
+  Windows OpenSSH), avoiding command-line limits and quoting. The agent
+  runs in psmux's `-L shared` server, which `msft-workspace` starts at
+  logon outside SSH (processes started inside an SSH command die with
+  it); Emacs starts that server via WMI if it is missing. A self-deleting
+  launcher under `%LOCALAPPDATA%\lzy-org-agent` runs under `pwsh` 7, whose
+  native argument passing keeps quotes and newlines in the prompt intact,
+  and reloads user environment variables (e.g. `COPILOT_GITHUB_TOKEN`)
+  that the long-lived server may predate.
+
+On open, Emacs creates the named session if needed, then connects EAT to
+it through SSH. Closing EAT or losing SSH leaves the agent running
+remotely; opening the item again reattaches. Explicit `lzy/org-agent-kill`
+and the DONE hook stop the session. The host needs an
+installed/authenticated `copilot` CLI, and SSH must work noninteractively
+(for example, with an agent-loaded key). This keeps the Mac's local
+`agency` wrapper out of the remote command. Verified end to end on a
+Windows Dev Box (2026-11-18): start, survive Emacs/SSH exit, EAT
+reattach, and stop.
+
+Remote Claude hooks and Codex rollout-ID capture are not yet wired;
+`AGENT_HOST` on those item types errors explicitly instead of running
+an untracked agent. A Windows host whose SSH DefaultShell is cmd.exe is
+rejected; set it to PowerShell.
 
 ## Out of scope for v1
 
-- SSH/remote agents (design accommodates them; not implemented).
-- tmux wrapping (not needed for resume; can be added behind `AGENT_TMUX=t`
-  property later if you want scrollback continuity).
+- Remote Claude/Codex lifecycle integration and status watching.
 - Codex auto-status — pluggable slot is in place.
 - Auto-DONE on session end.
 - Multi-Emacs coordination (file-notify fires in all instances; should be
